@@ -22,7 +22,13 @@ def caveat_entries(
 ) -> list[dict[str, Any]]:
     """The caveats of the world, ordered by id (empty for a world without them)."""
     from enterprise_sim.facts.caveats import N_CAVEAT
-    from enterprise_sim.worlds.knowledge import _costly_facts, _item_id, _table_holds, _verbatim
+    from enterprise_sim.worlds.knowledge import (
+        _costly_facts,
+        _item_id,
+        _table_holds,
+        _verbatim,
+        whole_token,
+    )
 
     copies = {e["src"] for e in ex.edges if e["type"] == "duplicate_of"}
     family: dict[str, list[str]] = {}
@@ -79,6 +85,7 @@ def caveat_entries(
             "value_before": before,
             "value_after": after,
             "canonical_after": p["canonical_after"],
+            "slug_after": whole_token(after),
             "typed_after": p["typed_after"],
             "arithmetic": p["arithmetic"],
             "valid_from": p["valid_from"],

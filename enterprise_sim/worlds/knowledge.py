@@ -49,6 +49,7 @@ __all__ = [
     "build_layer",
     "check_layer",
     "layer_bytes",
+    "whole_token",
 ]
 
 FORMAT = "simenterprise-knowledge/1"
@@ -109,6 +110,15 @@ class _Export:
 
     def by_type(self, edge_type: str) -> list[dict[str, Any]]:
         return [e for e in self.edges if e["type"] == edge_type]
+
+
+def whole_token(value: str) -> str:
+    """The whole value as one whitespace-free token (``8 open roles`` -> ``8-open-roles``).
+
+    A fact's ``canonical`` is its most specific run, which can be a common word
+    (``roles``, ``minutes``); a grader that needs one token matches this one instead.
+    """
+    return "-".join(str(value).split())
 
 
 def _verbatim(value: str, text: str) -> bool:
@@ -321,7 +331,11 @@ def _workstreams(
                 ),
             },
             "window": {"start": p["window_start"], "end": p["window_end"]},
-            "answer": {"value": item["value"], "canonical": item["canonical"]},
+            "answer": {
+                "value": item["value"],
+                "canonical": item["canonical"],
+                "value_slug": item["value_slug"],
+            },
             "carried_in_tables": sorted(
                 t for t in tables if _table_holds(ex, t, str(item["value"]))
             ),
@@ -460,6 +474,7 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                     "question": props.get("question"),
                     "value": version["value"],
                     "canonical": version.get("canonical") or value_token(str(version["value"])),
+                    "value_slug": whole_token(str(version["value"])),
                     "statement": f"The {label} of {subject_name} is {version['value']}.",
                     "valid_from": version.get("valid_from"),
                     "valid_to": version.get("valid_to"),
@@ -568,6 +583,8 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
     if len(items) != len(layer.get("items", ())):
         problems.append("an item id repeats")
     for item in items.values():
+        if item.get("value_slug") != whole_token(str(item.get("value", ""))):
+            problems.append(f"{item['id']}: its value_slug is not its whole value")
         for carrier in item["carriers"]:
             if carrier["path"] not in ex.files:
                 problems.append(f"{item['id']}: carrier {carrier['path']} is not in the export")

@@ -72,7 +72,7 @@ An **item**:
 | `kind` | `decision` (a choice made: owner, vendor, datastore, metric definition), `policy` (a standing rule or cadence: review cadence, freshness SLA, retention), `target` (a planned number or date: budget, launch date, open roles) or `status` (status, priority). From the attribute catalog (`Attribute.kind`). |
 | `attribute`, `label`, `question` | the attribute name, its noun phrase, and the question the fact answers |
 | `subject` | the project: `{id, name, department}` |
-| `value`, `canonical` | the value as stated, and its whitespace-free token (what a grader matches) |
+| `value`, `canonical`, `value_slug` | the value as stated; its most specific whitespace-free run; and the whole value as one token (whitespace replaced by `-`: `8 open roles` gives `8-open-roles`). A `canonical` can be a common word (`roles`, `minutes`), so a grader matches `value` or `value_slug`, never `canonical` alone |
 | `statement` | one plain sentence: "The `label` of `subject` is `value`." |
 | `valid_from`, `valid_to` | valid time (`valid_to` is null for the last version) |
 | `retracted_at`, `retracted_in` | when the version was found to be an error, and the documents saying so |
@@ -111,7 +111,7 @@ value, then true) and `T + 2h` (the old value: they have not heard). One entry p
 | `discovery` | `{artifact, path, at, stated_item, verbatim}` of the discovery document, plus `readers` and `everyone` when the export has `access.json` |
 | `needed_by` | `{project, people, before, after}`: the citing team, its two workers, and its two documents (`{artifact, path, at, stated_item, verbatim}`) |
 | `window` | `{start, end}`: `T - 2h` to `T + 2h` |
-| `answer` | `{value, canonical}`: the new value, which the citing team's work needs |
+| `answer` | `{value, canonical, value_slug}`: the new value, which the citing team's work needs |
 | `carried_in_tables` | the exported table files that hold the new value in any row, as typed evidence: a table a set renders whole gives the answer away, so leave it out of the environment |
 | `carried_by_window_end` | the same, counting only rows dated on or before the window's end (undated rows always count): the tables that hold the value at the day itself |
 | `costly_facts` | up to two more items of the needing project, in force at the window's end, each with the table files that hold its value in a row dated on or before the window's end: a fact a publisher reaches through a costly path |
@@ -150,7 +150,7 @@ value of the fact's chain. The prose noise keeps it as written. One entry per ca
 | `selector` | the scope as a machine-checkable selector `{dimension, equals}`: `spend_status = spendable_now`, `region = EU`, `endpoint_class = batch`, `cost_basis = excluding_one_off_migration_credit` |
 | `hint` | `{cue, files, hinted}`: every data file other than the carriers (documents and tables) whose text names both the caveat's cue (`held back`, `EU rollout`, `batch endpoints`, `migration credit`) and its subject's name, case-insensitive (another project's caveat with the same cue is no hint). A project's own trail logs its caveat document, so it usually hints; a set that wants the hard case leaves the listed files out of the consumer's environment. The match is loose on purpose, so `hinted: false` (the hard case: nothing outside the caveat's own documents signals it) is never claimed while a file hints it |
 | `question`, `statement` | the question the value after answers, and the base statement followed by the caveat sentence |
-| `value_before`, `value_after`, `canonical_after` | the base value, the value to use, and its whitespace-free token |
+| `value_before`, `value_after`, `canonical_after`, `slug_after` | the base value, the value to use, its most specific run, and the whole value after as one token |
 | `typed_after` | the value after typed: `{type: money, unit: USD, amount}`, `{type: date, value}`, `{type: duration, unit: ms, amount}` or `{type: percent, unit: "%", amount}` |
 | `arithmetic` | for a derived value, how it is decided: `{op: subtract, base, by, result, by_value}` (money), `{op: add_days, base, by, result}` (date), `{op: subtract_points, base, by, result}` (percent); null for an exception set outright (latency) |
 | `valid_from`, `valid_to`, `author` | when the caveat was written (the document's time), the end of the base version, and its author |
@@ -169,6 +169,7 @@ value of the fact's chain. The prose noise keeps it as written. One entry per ca
 * an item id repeats;
 * a carrier, retraction, announcement or misleading path is not a file of the export;
 * a carrier's `verbatim` flag disagrees with the document's text (the value byte for byte);
+* an item's `value_slug` is not its whole value as one token;
 * a carrier is a near-copy (the source of a `duplicate_of` edge);
 * a carrier's `readers` is not the reader list of its document (or is present on an unrestricted one);
 * the `workstreams` are not the world's concurrent days as recomputed from the export;
