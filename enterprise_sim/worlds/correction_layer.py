@@ -25,33 +25,63 @@ if TYPE_CHECKING:
 __all__ = ["correction_entries"]
 
 
-def _true_at(items: dict[str, dict[str, Any]], fact: str, at: str) -> str | None:
-    """The item of ``fact`` in force at ``at`` (an ISO time), or ``None``."""
-    for item in items.values():
-        if item["fact"] != fact:
+def _true_at(items: dict[str, dict[str, Any]], item: dict[str, Any], at: str) -> str | None:
+    """The version of ``item``'s fact in force at ``at`` that a retraction corrects to.
+
+    Excluded are the retracted item itself and every version already retracted by ``at``.
+    No candidate gives ``None``, one gives it, and two or more refuse: the layer never
+    picks one silently (the import check holds the same rule).
+    """
+    from enterprise_sim.worlds.knowledge import KnowledgeError
+
+    found = []
+    for other in items.values():
+        if other["fact"] != item["fact"] or other["id"] == item["id"]:
             continue
-        start = str(item.get("valid_from") or "")
-        end = item.get("valid_to")
+        retracted = other.get("retracted_at")
+        if retracted and str(retracted) <= at:
+            continue
+        start = str(other.get("valid_from") or "")
+        end = other.get("valid_to")
         if start <= at and (end is None or at < str(end)):
-            return str(item["id"])
-    return None
+            found.append(str(other["id"]))
+    if len(found) > 1:
+        raise KnowledgeError(f"{item['id']}: {len(found)} versions in force at {at}: {found}")
+    return found[0] if found else None
 
 
 def correction_entries(
     ex: _Export, items: dict[str, dict[str, Any]], supersessions: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The corrections of the world, ordered by item and kind (empty when none was used)."""
-    artifact_of: dict[str, str] = {}
+    from enterprise_sim.worlds.knowledge import KnowledgeError
+
+    artifacts_at: dict[str, list[str]] = {}
     for aid, n in ex.nodes.items():
         if n["type"] == "Artifact":
             path = ex.path_of(aid)
             if path is not None:
-                artifact_of[path] = aid
+                artifacts_at.setdefault(path, []).append(aid)
+
+    def artifact_of(path: str) -> str:
+        """The one Artifact of an export path; none or several refuse (never a guess)."""
+        found = artifacts_at.get(path, [])
+        if len(found) != 1:
+            raise KnowledgeError(f"{path}: {len(found)} artifacts for one used document")
+        return found[0]
+
     authors: dict[str, list[str]] = {}
     for e in ex.edges:
         if e["type"] == "authored":
             authors.setdefault(e["dst"], []).append(e["src"])
-    announced = {str(e["new"]): list(e["announced_in"]) for e in supersessions}
+    announced: dict[str, list[str]] = {}
+    old_of: dict[str, str] = {}
+    for e in supersessions:
+        new_id = str(e["new"])
+        if new_id in announced:  # two notices for one new version: refuse
+            raise KnowledgeError(f"{new_id}: two supersession notices")
+        announced[new_id] = list(e["announced_in"])
+        old_of[new_id] = str(e["old"])
     out: list[dict[str, Any]] = []
     for item_id in sorted(items):
         item = items[item_id]
@@ -63,11 +93,14 @@ def correction_entries(
                     "retraction",
                     at,
                     list(item.get("retracted_in") or ()),
-                    _true_at(items, item["fact"], at),
+                    _true_at(items, item, at),
                 )
             )
         nxt = items.get(str(item.get("superseded_by") or ""))
         if nxt is not None and nxt.get("valid_from"):
+            noticed = old_of.get(str(nxt["id"]))
+            if noticed is not None and noticed != item_id:  # a notice for another version
+                raise KnowledgeError(f"{nxt['id']}: its notice supersedes {noticed}, not {item_id}")
             cases.append(
                 (
                     "supersession",
@@ -82,7 +115,7 @@ def correction_entries(
                     "document": c["path"],
                     "at": c["at"],
                     "stance": c["stance"],
-                    "authors": sorted(authors.get(artifact_of.get(c["path"], ""), [])),
+                    "authors": sorted(authors.get(artifact_of(c["path"]), [])),
                 }
                 for c in sorted(item["carriers"], key=lambda c: (c["at"], c["path"]))
                 if c["verbatim"] and str(c["at"]) < at[:10]

@@ -68,8 +68,18 @@ def test_each_correction_names_every_earlier_use_of_the_old_value(export: Path) 
         else:
             assert e["corrected_at"] == item["retracted_at"]
             assert e["corrected_in"] == sorted(item["retracted_in"])
-            to = items[e["corrected_to"]]
-            assert to["fact"] == item["fact"] and to["valid_from"] <= e["corrected_at"]
+            at = e["corrected_at"]
+            candidates = [  # the same fact in force then: never the item, never one retracted
+                o["id"]
+                for o in items.values()
+                if o["fact"] == item["fact"]
+                and o["id"] != item["id"]
+                and not (o.get("retracted_at") and o["retracted_at"] <= at)
+                and o["valid_from"] <= at
+                and (o["valid_to"] is None or at < o["valid_to"])
+            ]
+            assert len(candidates) <= 1
+            assert e["corrected_to"] == (candidates[0] if candidates else None)
 
 
 def test_no_used_correction_is_missed(export: Path) -> None:
