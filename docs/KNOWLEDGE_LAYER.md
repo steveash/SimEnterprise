@@ -160,6 +160,24 @@ value of the fact's chain. The prose noise keeps it as written. One entry per ca
 | `costly_facts` | up to two more items of the caveat's project in force when it was written, each `{item, value, canonical, tables, holders}`: the table files holding its value in a row dated by then, and its holders (person ids): the second fact of a join |
 | `reach` | with `access.json`: `{everyone, readers}` of the caveat (everyone as soon as an unrestricted carrier holds it verbatim) |
 
+## Corrections
+
+A shared document states the current value. It cannot say who already acted on the old one. A layer has a
+`corrections` key (and `counts.corrections`) when some fact version was corrected after a document had used it. Each
+entry is one correction of one item:
+
+| Key | Content |
+|---|---|
+| `item`, `fact`, `value` | the corrected item, its fact and its (old) value |
+| `kind` | `retraction` (the version was found to be an error: `retracted_at`, `retracted_in`) or `supersession` (a later version replaced it) |
+| `corrected_at`, `corrected_in` | when: the retraction time, or the next item's `valid_from`; where: the retracting documents, or the documents announcing the change |
+| `corrected_to` | the item the consumer should use instead: the version in force at a retraction, or the superseding item |
+| `used_by` | `[{document, at, stance, authors}]`: every verbatim carrier of the old value dated before the correction (by day), with its authors (person ids) |
+| `users` | every author in `used_by`, once: the people who used the old value before it was corrected |
+
+Read from the layer's own items and the export's `authored` edges, with no world change. A correction no one used before
+it took effect has no entry. The check recomputes the list from a fresh layer.
+
 ## The check
 
 `check_layer` (and `--check`) refuses a layer when:
@@ -173,6 +191,7 @@ value of the fact's chain. The prose noise keeps it as written. One entry per ca
 * a carrier is a near-copy (the source of a `duplicate_of` edge);
 * a carrier's `readers` is not the reader list of its document (or is present on an unrestricted one);
 * the `workstreams` are not the world's concurrent days as recomputed from the export;
+* the `corrections` are not those recomputed from the export alone;
 * the `caveats`, or an item's `caveats` list, are not those recomputed from the export alone (a fresh layer, never the
   items under check);
 * a holder is not a person of the world's roster;

@@ -540,6 +540,11 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         by_id[caveat["item"]].setdefault("caveats", []).append(caveat["id"])
     if caveats:
         counts["caveats"] = len(caveats)
+    from enterprise_sim.worlds.correction_layer import correction_entries
+
+    corrections = correction_entries(ex, by_id, supersessions)
+    if corrections:
+        counts["corrections"] = len(corrections)
     layer: dict[str, Any] = {
         "format": FORMAT,
         "world_id": ex.manifest["world_id"],
@@ -557,6 +562,8 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         layer["workstreams"] = workstreams
     if caveats:  # likewise: only a world with caveats has the key
         layer["caveats"] = caveats
+    if corrections:  # a value corrected after someone used it (correction_layer)
+        layer["corrections"] = corrections
     return layer
 
 
@@ -621,6 +628,8 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
     fresh = build_layer(export_dir, manifest=ex.manifest)
     if layer.get("caveats") != fresh.get("caveats"):
         problems.append("the caveats are not the caveats of this export")
+    if layer.get("corrections") != fresh.get("corrections"):
+        problems.append("the corrections are not the corrections of this export")
     fresh_items = {i["id"]: i for i in fresh["items"]}
     for item_id, item in items.items():
         if item.get("caveats") != fresh_items.get(item_id, {}).get("caveats"):
