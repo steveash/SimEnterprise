@@ -25,6 +25,7 @@ _EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "worlds"
 _PLANTERS = {
     "evt:concurrency:": {"ConcurrentFinding", "ConcurrentWork"},
     "evt:caveat:": {"CaveatNote"},
+    "evt:caveat-draft:": {"CaveatDraft"},
 }
 
 
@@ -38,7 +39,8 @@ def export(tmp_path_factory: pytest.TempPathFactory) -> Path:
     text = re.sub(r"(?m)^worlds_root = .*$", "", text)
     text = re.sub(r"(?m)^cross_team = .*$", "cross_team = 1.0", text)
     extra = (
-        "\n[caveats]\ncount = 6\n\n[concurrency]\ndays = 3\n\n[access]\nrestricted_projects = 2\n"
+        "\n[caveats]\ncount = 6\ndistractors = 2\n"
+        "\n[concurrency]\ndays = 3\n\n[access]\nrestricted_projects = 2\n"
     )
     (root / "cfg.toml").write_text(text + extra, encoding="utf-8")
     assert main(["world", "create", str(root / "cfg.toml"), "--worlds-root", str(root / "w")]) == 0

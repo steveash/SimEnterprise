@@ -320,6 +320,7 @@ def build_corpus(
             start=datetime.combine(config.simulation.period_start, datetime.min.time()),
             end=datetime.combine(config.simulation.period_end, datetime.max.time()),
             avoid=taken,
+            distractors=config.caveats.distractors,
         )
         _journal_planted(noted, plans, journal)
     if ledger:

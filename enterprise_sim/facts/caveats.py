@@ -35,9 +35,10 @@ from enterprise_sim.facts.catalog import value_token
 from enterprise_sim.facts.ledger import Ledger
 from enterprise_sim.facts.planting import staff_at
 
-__all__ = ["KIND", "N_CAVEAT", "RULES", "Planned", "plan_caveats"]
+__all__ = ["KIND", "N_CAVEAT", "N_DISTRACTOR", "RULES", "Planned", "plan_caveats"]
 
 N_CAVEAT = "Caveat"
+N_DISTRACTOR = "CaveatDistractor"
 KIND = "decision_note"
 _LEAD = timedelta(days=2)
 _TAIL = timedelta(days=3)
@@ -196,10 +197,12 @@ def plan_caveats(
     start: datetime,
     end: datetime,
     avoid: frozenset[str] = frozenset(),
+    distractors: int = 0,
 ) -> list[Event]:
     """Plant ``count`` caveats; return the planted events (to add to the journal).
 
     ``avoid``: facts another planter already uses (a concurrent day's), left alone.
+    ``distractors``: near-duplicate drafts per caveat (:func:`_plant_drafts`).
     """
     if count <= 0 or not ledger:
         return []
@@ -229,6 +232,9 @@ def plan_caveats(
                 event = _plant(world, ledger, fact_id, number, rng, start=start, end=end)
                 if event is not None:
                     planted.append(event)
+                    planted.extend(
+                        _plant_drafts(world, ledger, fact_id, number, event, distractors, seed)
+                    )
                     used.add(fact_id)
                     break
     return planted
@@ -307,3 +313,91 @@ def _plant(
         )
     )
     return event
+
+
+def _plant_drafts(
+    world: World,
+    ledger: Ledger,
+    fact_id: str,
+    number: int,
+    caveat: Event,
+    count: int,
+    seed: int,
+) -> list[Event]:
+    """Up to ``count`` near-duplicate drafts of a planted caveat (``[caveats] distractors``).
+
+    A draft is an earlier note of the owner team. It has the caveat's sentence and its
+    scope (the same selector), but another value after, never the caveat's, a value of
+    the chain, or another draft's. It is dated before the caveat and inside the base
+    version, so only the latest note is right. Each draft is a ``CaveatDistractor`` node
+    of kind ``draft``.
+    """
+    if count <= 0:
+        return []
+    record = ledger.facts[fact_id]
+    version = record.versions[number - 1]
+    key = f"{fact_id}@v{number}"
+    node = world.get_node(f"caveat:{key}")
+    if node is None:
+        return []
+    selector = node.props["selector"]
+    taken = {v.value for v in record.versions} | {str(node.props["value_after"])}
+    rng = random.Random(f"{seed}\x00caveat-drafts\x00{key}")
+    earliest = version.valid_from + _LEAD
+    out: list[Event] = []
+    for i in range(count):
+        at = caveat.timestamp - timedelta(days=3 * (i + 1), hours=1)
+        if at < earliest:
+            break
+        planned = None
+        for _ in range(20):  # the same scope, a value not yet taken
+            candidate = RULES[record.attribute.name](rng, version.value)
+            if (
+                candidate is not None
+                and candidate.selector == selector
+                and candidate.value_after not in taken
+            ):
+                planned = candidate
+                break
+        if planned is None:
+            break
+        staff = staff_at(world, record.subject, at, at)
+        if not staff:
+            break
+        taken.add(planned.value_after)
+        author = rng.choice(staff)
+        event = Event(
+            id=f"evt:caveat-draft:{key}:{i + 1}",
+            type="CaveatDraft",
+            timestamp=at,
+            actors={"author": [author]},
+            initiative=caveat.initiative,
+            project=caveat.project,
+            deliverable=Deliverable(kind=KIND, medium="document"),
+            payload={
+                "topic": f"a first take on the {record.attribute.label} of {record.subject_name}",
+                "required_facts": [fact_id],
+                "forced_stances": {fact_id: "current"},
+                "caveats": {
+                    fact_id: {"sentence": planned.sentence, "value_after": planned.value_after}
+                },
+            },
+        )
+        world.add_node(
+            Node(
+                f"caveat-draft:{key}:{i + 1}",
+                N_DISTRACTOR,
+                at,
+                props={
+                    "caveat": f"caveat:{key}",
+                    "kind": "draft",
+                    "selector": planned.selector,
+                    "sentence": planned.sentence,
+                    "value_after": planned.value_after,
+                    "event": event.id,
+                    "author": author,
+                },
+            )
+        )
+        out.append(event)
+    return out

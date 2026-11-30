@@ -24,3 +24,12 @@ class CaveatsConfig(BaseModel):
             "a consumer must use (a held-back share of a budget, a later regional launch)."
         ),
     )
+    distractors: int = Field(
+        default=0,
+        ge=0,
+        le=5,
+        description=(
+            "Near-duplicate drafts per caveat: earlier owner-team notes with the caveat's "
+            "sentence and scope but a different value after, so only the latest is right."
+        ),
+    )

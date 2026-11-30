@@ -157,6 +157,7 @@ value of the fact's chain. The prose noise keeps it as written. One entry per ca
 | `carriers` | `[{artifact, path, at, verbatim}]`: the caveat document (and its renderings); `verbatim` means its text holds both values byte for byte; with `access.json`, `everyone` and, on a restricted one, `readers` |
 | `silent_carriers` | `[{path, at, stance, readers?}]`: the base item's carriers dated on or after the caveat that do not state the value after (a consumer reading only them computes `value_before`) |
 | `carried_in_tables` | the table files that hold `value_after` in any row, by the workstreams' typed-evidence rule |
+| `distractors` | near-duplicates a reader can mistake for the caveat, `[{kind, path, at, stated_after, ...}]` sorted by time: `draft` (`[caveats] distractors` per caveat: an earlier owner-team note with the caveat's sentence and scope but another value after, never the caveat's or a chain value; `verbatim` as for carriers) and `other_subject` (another project's caveat of the same rule, with its `caveat` id). Only the latest same-scope note is right |
 | `costly_facts` | up to two more items of the caveat's project in force when it was written, each `{item, value, canonical, tables, holders}`: the table files holding its value in a row dated by then, and its holders (person ids): the second fact of a join |
 | `reach` | with `access.json`: `{everyone, readers}` of the caveat (everyone as soon as an unrestricted carrier holds it verbatim) |
 
