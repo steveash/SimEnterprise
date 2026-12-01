@@ -60,6 +60,7 @@ def settings_entry(config: dict[str, Any]) -> dict[str, Any]:
         "distractor_density": density,
         "stale_rate": stale,
         "conflict_rate": conflict,
-        "effective_stale_rate": min(1.0, stale * density),
-        "effective_conflict_rate": min(1.0, conflict * density),
+        # rounded, so the layer never carries float noise (0.07500000000000001)
+        "effective_stale_rate": round(min(1.0, stale * density), 6),
+        "effective_conflict_rate": round(min(1.0, conflict * density), 6),
     }

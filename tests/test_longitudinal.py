@@ -118,6 +118,9 @@ def test_the_distractor_density_is_exported_and_scales_the_misleading_documents(
 ) -> None:
     layer = _layer(export)
     assert layer["settings"]["distractor_density"] == 2.0
+    for key in ("effective_stale_rate", "effective_conflict_rate"):
+        value = layer["settings"][key]
+        assert value == round(value, 6) and len(repr(value)) <= 8  # no float noise
     none = _layer(_build(tmp_path / "zero", density=0.0))
     assert none["settings"]["effective_stale_rate"] == 0.0
     kinds = {m["kind"] for m in none["misleading"]}
