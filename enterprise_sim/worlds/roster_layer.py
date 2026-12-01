@@ -11,6 +11,7 @@ Both are read from the export alone, and the check recomputes them.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -30,14 +31,7 @@ def roster_entries(ex: _Export) -> list[dict[str, Any]]:
     for pid in sorted(p for p, n in ex.nodes.items() if n["type"] == "Person"):
         props = ex.nodes[pid]["props"]
         left = props.get("left_at")
-        history = [
-            {
-                "team": e["dst"],
-                "from": e.get("created_at"),
-                "to": (e.get("props") or {}).get("until") or left,
-            }
-            for e in sorted(teams.get(pid, []), key=lambda e: (str(e.get("created_at")), e["dst"]))
-        ]
+        history = [_membership(e, left) for e in sorted(teams.get(pid, []), key=_order)]
         out.append(
             {
                 "id": pid,
@@ -48,6 +42,30 @@ def roster_entries(ex: _Export) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+
+def _order(edge: dict[str, Any]) -> tuple[str, str]:
+    return str(edge.get("created_at")), str(edge["dst"])
+
+
+def _membership(edge: dict[str, Any], left: Any) -> dict[str, Any]:
+    """``{team, from, to}`` of one ``member_of`` edge; a malformed time refuses.
+
+    ``from`` must be a timestamp. ``until`` must be absent, null or a timestamp; an empty
+    or malformed one is refused, never read as absent (the import check holds the same).
+    """
+    from enterprise_sim.worlds.knowledge import KnowledgeError
+
+    start = edge.get("created_at")
+    if not isinstance(start, str) or not _TIMESTAMP.fullmatch(start):
+        raise KnowledgeError(f"{edge.get('id')}: a membership without a start time")
+    until = (edge.get("props") or {}).get("until")
+    if until is not None and (not isinstance(until, str) or not _TIMESTAMP.fullmatch(until)):
+        raise KnowledgeError(f"{edge.get('id')}: a malformed until {until!r}")
+    return {"team": edge["dst"], "from": start, "to": until if until is not None else left}
 
 
 def settings_entry(config: dict[str, Any]) -> dict[str, Any]:

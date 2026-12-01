@@ -127,3 +127,34 @@ def test_the_distractor_density_is_exported_and_scales_the_misleading_documents(
     assert not kinds & {"stale", "conflicting"}  # density 0: no stale or never-true statement
     stated = sum(1 for m in layer["misleading"] if m["kind"] in ("stale", "conflicting"))
     assert stated > 0
+
+
+@pytest.mark.parametrize(
+    ("created_at", "until"),
+    [
+        (None, None),
+        ("2026-01-05", None),
+        ("2026-01-05T09:00:00", ""),
+        ("2026-01-05T09:00:00", "soon"),
+    ],
+)
+def test_a_malformed_membership_time_is_refused(created_at: Any, until: Any) -> None:
+    from types import SimpleNamespace
+
+    from enterprise_sim.worlds.knowledge import KnowledgeError
+    from enterprise_sim.worlds.roster_layer import roster_entries
+
+    edge = {
+        "id": "edge:m",
+        "type": "member_of",
+        "src": "person:a",
+        "dst": "team:t",
+        "created_at": created_at,
+        "props": {} if until is None else {"until": until},
+    }
+    ex = SimpleNamespace(
+        nodes={"person:a": {"type": "Person", "props": {}}, "team:t": {"type": "Team"}},
+        edges=[edge],
+    )
+    with pytest.raises(KnowledgeError):
+        roster_entries(ex)  # type: ignore[arg-type]
