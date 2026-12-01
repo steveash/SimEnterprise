@@ -42,6 +42,7 @@ PINNED = {
     "worlds/enterprise-concurrent.toml": "meridian-holdings-90c0d69fd86d",
     "worlds/enterprise-caveats.toml": "meridian-holdings-afa2f8725d54",
     "worlds/enterprise-caveats-distractors.toml": "meridian-holdings-04e6505f0d1a",
+    "worlds/enterprise-longitudinal.toml": "meridian-holdings-385209315884",
     "worlds/access-fixture-small.toml": "corvid-analytics-7010eadad0c8",
     "worlds/access-fixture-tiny.toml": "fixture-tiny-8e0bdc7fe663",
     "worlds/dataeng-pipeline-runs.toml": "basalt-digital-0436d7b7368d",

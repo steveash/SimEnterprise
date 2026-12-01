@@ -583,13 +583,15 @@ def _assert(
             true.number,
         )
     roll = rng.random()
-    stale_p = cfg.stale_rate * (cfg.cross_team_stale_boost if cited else 1.0)
+    stale_p = (
+        cfg.stale_rate * (cfg.cross_team_stale_boost if cited else 1.0) * cfg.distractor_density
+    )
     if true.number > 1 and roll < min(1.0, stale_p):
         old_version = rng.choice(record.versions[: true.number - 1])
         text = attr.state(template, subject=subject, value=old_version.value)
         return made("stale", old_version.value, text, old_version.number)
     roll = rng.random()
-    if roll < cfg.conflict_rate:
+    if roll < min(1.0, cfg.conflict_rate * cfg.distractor_density):
         wrong = _distractor(rng, record, ctx, true)
         if (
             wrong not in record.horizon_values

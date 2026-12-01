@@ -564,6 +564,10 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         layer["caveats"] = caveats
     if corrections:  # a value corrected after someone used it (correction_layer)
         layer["corrections"] = corrections
+    from enterprise_sim.worlds.roster_layer import roster_entries, settings_entry
+
+    layer["roster"] = roster_entries(ex)  # every person's team history (roster_layer)
+    layer["settings"] = settings_entry(ex.config)
     return layer
 
 
@@ -630,6 +634,9 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
         problems.append("the caveats are not the caveats of this export")
     if layer.get("corrections") != fresh.get("corrections"):
         problems.append("the corrections are not the corrections of this export")
+    for key in ("roster", "settings"):
+        if layer.get(key) != fresh.get(key):
+            problems.append(f"the {key} is not the {key} of this export")
     fresh_items = {i["id"]: i for i in fresh["items"]}
     for item_id, item in items.items():
         if item.get("caveats") != fresh_items.get(item_id, {}).get("caveats"):

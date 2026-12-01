@@ -179,6 +179,23 @@ entry is one correction of one item:
 Read from the layer's own items and the export's `authored` edges, with no world change. A correction no one used before
 it took effect has no entry. The check recomputes the list from a fresh layer.
 
+## Roster and settings
+
+A shared document says who is on a team now, and which value holds now. Two keys, present in every layer, let a set
+engine ask about a date in the past:
+
+- `roster`: every person of the world, ordered by id, as `{id, name, joined_at, left_at, teams}`. `teams` is the
+  person's history `[{team, from, to}]`, ordered by time. `from` is when the membership began (its `member_of`
+  edge). `to` is when it ended (the edge's `until`, a transfer, else the person's `left_at`), or null while it lasts.
+  A transfer ends one membership exactly where the next begins, and memberships never overlap.
+- `settings`: `{distractor_density, stale_rate, conflict_rate, effective_stale_rate, effective_conflict_rate}` from
+  the world's `[facts]`. `distractor_density` multiplies both rates (each capped at 1): it sets how many documents
+  state a superseded value (`stale`) or a never-true one (`conflicting`). At 0 there are none.
+
+With the items' `valid_from` and `valid_to` (every revision of every fact), a set can ask for "the value in force on
+date X", and the answer is unique: on any date after a fact's first version, exactly one revision is in force.
+The `enterprise-longitudinal.toml` example is one enterprise over 11.5 months of decision churn.
+
 ## The check
 
 `check_layer` (and `--check`) refuses a layer when:
@@ -193,6 +210,7 @@ it took effect has no entry. The check recomputes the list from a fresh layer.
 * a carrier's `readers` is not the reader list of its document (or is present on an unrestricted one);
 * the `workstreams` are not the world's concurrent days as recomputed from the export;
 * the `corrections` are not those recomputed from the export alone;
+* the `roster` or the `settings` are not those recomputed from the export;
 * the `caveats`, or an item's `caveats` list, are not those recomputed from the export alone (a fresh layer, never the
   items under check);
 * a holder is not a person of the world's roster;

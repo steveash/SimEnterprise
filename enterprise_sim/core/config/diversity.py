@@ -103,6 +103,15 @@ class FactsConfig(_Frozen):
             "window, so extending a world never rewrites the past). Raise for multi-year worlds."
         ),
     )
+    distractor_density: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=5.0,
+        description=(
+            "A multiplier on stale_rate and conflict_rate: how many documents state a "
+            "superseded or a never-true value (0 gives none; each rate is capped at 1)."
+        ),
+    )
     retraction_rate: float = Field(
         default=0.0,
         ge=0.0,
