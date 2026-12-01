@@ -5,7 +5,7 @@
 # (settings), so a set can ask for "the value in force on date X". Export with --with-access --with-knowledge.
 #
 #   enterprise-sim world create examples/worlds/enterprise-longitudinal.toml
-seed = 109
+seed = 110
 worlds_root = "worlds"
 
 [company]
