@@ -565,6 +565,12 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
     if corrections:  # a value corrected after someone used it (correction_layer)
         layer["corrections"] = corrections
     from enterprise_sim.worlds.roster_layer import roster_entries, settings_entry
+    from enterprise_sim.worlds.statement_layer import STATEMENTS_COMPLETE, statement_entries
+
+    statements = statement_entries(ex, by_id)
+    for item in items:  # every file stating each version's value, by provenance
+        item["statements"] = statements[item["id"]]
+    layer["statements_complete"] = STATEMENTS_COMPLETE
 
     layer["roster"] = roster_entries(ex)  # every person's team history (roster_layer)
     layer["settings"] = settings_entry(ex.config)
@@ -634,13 +640,15 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
         problems.append("the caveats are not the caveats of this export")
     if layer.get("corrections") != fresh.get("corrections"):
         problems.append("the corrections are not the corrections of this export")
-    for key in ("roster", "settings"):
+    for key in ("roster", "settings", "statements_complete"):
         if layer.get(key) != fresh.get(key):
             problems.append(f"the {key} is not the {key} of this export")
     fresh_items = {i["id"]: i for i in fresh["items"]}
     for item_id, item in items.items():
         if item.get("caveats") != fresh_items.get(item_id, {}).get("caveats"):
             problems.append(f"{item_id}: its caveats are not this export's")
+        if item.get("statements") != fresh_items.get(item_id, {}).get("statements"):
+            problems.append(f"{item_id}: its statements are not this export's")
     for entry in layer.get("supersessions", ()):
         if entry["old"] not in items or entry["new"] not in items:
             problems.append(f"supersession {entry['old']} -> {entry['new']} names a missing item")

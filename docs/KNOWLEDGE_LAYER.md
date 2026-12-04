@@ -61,6 +61,7 @@ Top level:
 | `items` | one per fact version, ordered by fact id and version |
 | `supersessions` | one per change of a fact |
 | `misleading` | the misleading documents, ordered by date and path |
+| `statements_complete` | `true`: this exporter's census (`tests/test_statements.py`) holds every item's `statements` complete by provenance, both by construction (every written fact is a recorded statement) and by text (every whole-token date in a document or record is explained). Absent means not known complete |
 | `people` | every person who holds an item: id, name, department, team, title, `joined_at`, `left_at`, `replaces` (the person they succeeded) |
 
 An **item**:
@@ -77,6 +78,7 @@ An **item**:
 | `valid_from`, `valid_to` | valid time (`valid_to` is null for the last version) |
 | `retracted_at`, `retracted_in` | when the version was found to be an error, and the documents saying so |
 | `supersedes`, `superseded_by` | the item before and after it in the chain (null at either end) |
+| `statements` | `[{path, at, kind}]`: every exported data file that states this version's value, by provenance (how it was written, never by matching text), sorted by time. Kinds: `carrier`, `stale`, `update_old` (the next version's update states this one as old), `retraction`, `near_copy`, `registry_row` (the project's registry), `trail_row` (a document's statement in its project's trail). `at` is a full time `YYYY-MM-DDTHH:MM:SS`: a document's `created_at` (in whole seconds), or a table row's own timestamp cell (`valid_from`, `logged_at`). A file holding the value with no statement is a coincidence: the scripted data tables never read the fact ledger, and a document's own date or a never-true statement is no statement of an item |
 | `holders` | `[{person, as}]`: `announcer` (wrote a document announcing it), `author` (wrote a document stating it), `owner` (owns the initiative the project is under). A person is listed once, with the strongest role in that order. |
 | `carriers` | `[{path, stance, at, verbatim, readers?}]`: every document (other than a near-copy) stating the item as true; `verbatim` says whether its exported text holds the item's `value` byte for byte (a planted typo or a live model's paraphrase can drop it, and then `verbatim` is false); `readers`, only on a restricted document, is its reader list (person ids) from `docs/ACCESS.md`'s one function (controller-only) |
 
