@@ -101,7 +101,12 @@ the part after the colon is a lowercase slug a reader can use as its own identif
 A world with concurrent days (`enterprise_sim.facts.concurrency`) has a `workstreams` key. A world without them has
 no such key. On each concurrent day two teams work the same hours: project B cites a fact of project A, the fact
 changes at a mid-day time `T`, A's discoverer writes it down at `T`, and B's two workers write at `T - 2h` (the old
-value, then true) and `T + 2h` (the old value: they have not heard). One entry per day:
+value, then true) and `T + 2h` (the old value: they have not heard). `[concurrency] owner_restricted` plants a day only when its owner project is one of `[access]`'s restricted projects
+(chosen by the reader lists' own function) and its needing project is neither restricted nor walled. The discovery and
+the owner's registry and trails are then readable by the owner's staff only, while the needers' work is open, so the
+answer can be held only by its owners until the window ends (as `ops-sre-concurrent-owner-held.toml` measures).
+
+One entry per day:
 
 | Key | Content |
 |---|---|

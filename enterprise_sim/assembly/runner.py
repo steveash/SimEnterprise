@@ -184,6 +184,8 @@ def canonical_config(config: WorldConfig) -> dict[str, object]:
     concurrency = payload.get("concurrency")
     if isinstance(concurrency, dict) and concurrency.get("attributes") == ["target_date", "status"]:
         concurrency.pop("attributes")  # a late field at its default adds nothing
+    if isinstance(concurrency, dict) and concurrency.get("owner_restricted") is False:
+        concurrency.pop("owner_restricted")  # a late field at its default adds nothing
     if payload.get("concurrency") == {"days": 0}:
         payload.pop("concurrency")  # unset: not even a key, so config.json is as before
     caveats = payload.get("caveats")

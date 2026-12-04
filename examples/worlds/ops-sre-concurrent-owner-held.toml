@@ -1,0 +1,59 @@
+# Benchmark world: Tessellate Cloud's concurrent workstreams whose answers only their owners hold until the window
+# ends. Like ops-sre-concurrent-long.toml, but [concurrency] owner_restricted plants a day only when its owner
+# project is one of [access]'s restricted projects and its needing project is open. The discovery and the owner's
+# registry and trails are readable by the owner's staff only, and the needers' before and after documents are open
+# and state the old value. There is no team rule ([access] team_restricted_rate 0), so the needers' work stays
+# open. Measured (reach by window.end, whole value): 2026-01-14 (answer 2026-05-22) and 2026-02-19 (2026-06-05) have
+# reach everyone false and needers false. Export with --with-access --with-knowledge.
+#
+#   enterprise-sim world create examples/worlds/ops-sre-concurrent-owner-held.toml
+seed = 211
+worlds_root = "worlds"
+
+[company]
+name = "Tessellate Cloud"
+vertical = "site reliability"
+size = "large"
+description = "A cloud hosting company whose reliability team keeps the customer platform up."
+
+[simulation]
+period_start = 2026-01-05
+period_end = 2026-07-31
+
+[model]
+backend = "bedrock"
+name = "us.anthropic.claude-haiku-5-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "site_reliability"
+[[departments]]
+archetype = "engineering"
+[[departments]]
+archetype = "security"
+[[departments]]
+archetype = "support"
+[[departments]]
+archetype = "data_engineering"
+
+[facts]
+per_project = 8
+change_rate = 0.4
+cross_team = 1.0
+
+[org]
+turnover_rate = 0.1
+
+[data]
+scenarios = ["sre_ops"]
+scale_factor = 1.0
+iterations = 1
+
+[access]
+team_restricted_rate = 0.0
+restricted_projects = 3
+
+[concurrency]
+days = 4
+attributes = ["target_date"]
+owner_restricted = true

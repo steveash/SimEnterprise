@@ -33,6 +33,16 @@ class ConcurrencyConfig(BaseModel):
         ),
     )
 
+    owner_restricted: bool = Field(
+        default=False,
+        description=(
+            "Plant only days whose owner project is one of [access]'s restricted projects "
+            "and whose needing project is open: the discovery and the owner's records are "
+            "readable only by its staff, and the needers' work is open (the answer is held "
+            "only by its owners until the window ends)."
+        ),
+    )
+
     @model_validator(mode="after")
     def _check(self) -> ConcurrencyConfig:
         unknown = set(self.attributes) - {"target_date", "status"}

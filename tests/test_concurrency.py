@@ -210,3 +210,28 @@ def test_a_row_date_is_never_evidence_of_a_date_value(export: Path) -> None:
                 probed += 1
                 assert not _table_holds(ex, entry["path"], value), (entry["path"], value)
     assert probed  # the export has dated rows to probe
+
+
+def test_owner_restricted_days_have_a_restricted_owner_and_an_open_needer(tmp_path: Path) -> None:
+    """[concurrency] owner_restricted: the owner is one of [access]'s restricted projects
+    (the reader lists' own function), and the needer is neither restricted nor walled."""
+    from enterprise_sim.exporters.access import restricted_projects
+
+    world = _world(
+        tmp_path / "o",
+        "\n[concurrency]\ndays = 3\nowner_restricted = true\n\n[access]\nrestricted_projects = 2\n",
+    )
+    out = export_world(world, tmp_path / "out", with_access=True).directory
+    nodes, _ = _graph(out)
+    config = json.loads((out / "config.json").read_text(encoding="utf-8"))
+    restricted = restricted_projects(nodes, config)
+    walled = {p for p, n in nodes.items() if n["type"] == "Project" and n["props"].get("walled")}
+    days = [n["props"] for n in nodes.values() if n["type"] == "ConcurrentDay"]
+    assert days  # the fixture plants some
+    rows = json.loads((out / "access.json").read_text(encoding="utf-8"))["documents"]
+    listed = {r["artifact"] for r in rows if r["artifact"]}
+    artifact_of = {n["props"]["event"]: i for i, n in nodes.items() if n["type"] == "Artifact"}
+    for p in days:
+        assert p["owner_project"] in restricted, p["day"]
+        assert p["needer_project"] not in restricted | walled, p["day"]
+        assert artifact_of[p["events"]["discovery"]] in listed  # the discovery is the owners'

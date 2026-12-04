@@ -37,7 +37,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from enterprise_sim.assembly.agent_sessions import build_sessions
 from enterprise_sim.assembly.code_repo import build_repositories
@@ -302,6 +302,7 @@ def build_corpus(
             start=datetime.combine(config.simulation.period_start, datetime.min.time()),
             end=datetime.combine(config.simulation.period_end, datetime.max.time()),
             attributes=config.concurrency.attributes,
+            **_owner_restricted(world, config),
         )
         _journal_planted(planted, plans, journal)
     if ledger and config.caveats.count > 0:
@@ -592,6 +593,28 @@ _FORMAT_SWITCHES: dict[str, tuple[tuple[str, ...], str]] = {
     ),
     "invites": (("forecast_call", "csat_review", "access_review"), InviteProducer.name),
 }
+
+
+def _owner_restricted(world: World, config: WorldConfig) -> dict[str, frozenset[str]]:
+    """The planner's project limits for ``[concurrency] owner_restricted`` (else none).
+
+    Owners come from the restricted projects of ``[access]``, chosen by the same function
+    the reader lists use (``exporters.access.restricted_projects``), so the two always
+    agree. Needers are never restricted or walled.
+    """
+    if not config.concurrency.owner_restricted:
+        return {}
+    from enterprise_sim.exporters.access import restricted_projects
+
+    projects: dict[str, dict[str, Any]] = {
+        n.id: {"type": "Project", "props": dict(n.props)} for n in world.nodes_by_type("Project")
+    }
+    restricted = restricted_projects(projects, {"access": config.access.model_dump()})
+    walled = {pid for pid, n in projects.items() if n["props"].get("walled")}
+    return {
+        "owners_only": frozenset(restricted),
+        "needers_never": frozenset(restricted | walled),
+    }
 
 
 def _journal_planted(

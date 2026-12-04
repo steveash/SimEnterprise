@@ -40,6 +40,7 @@ PINNED = {
     "worlds/ops-sre-access.toml": "tessellate-cloud-bd39f0de3d83",
     "worlds/ops-sre-concurrent.toml": "tessellate-cloud-6b2457ecf857",
     "worlds/ops-sre-concurrent-long.toml": "tessellate-cloud-9e0af3161ed0",
+    "worlds/ops-sre-concurrent-owner-held.toml": "tessellate-cloud-74f3628f1154",
     "worlds/enterprise-concurrent.toml": "meridian-holdings-90c0d69fd86d",
     "worlds/enterprise-caveats.toml": "meridian-holdings-afa2f8725d54",
     "worlds/enterprise-caveats-distractors.toml": "meridian-holdings-04e6505f0d1a",

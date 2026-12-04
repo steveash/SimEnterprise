@@ -52,14 +52,25 @@ def plan_concurrency(
     start: datetime,
     end: datetime,
     attributes: tuple[str, ...] = _CITED,
+    owners_only: frozenset[str] | None = None,
+    needers_never: frozenset[str] = frozenset(),
 ) -> list[Event]:
-    """Plant ``days`` concurrent days; return the planted events (to add to the journal)."""
+    """Plant ``days`` concurrent days; return the planted events (to add to the journal).
+
+    ``owners_only``: when set, a day's owner project must be one of these (the restricted
+    projects of ``[concurrency] owner_restricted``); ``needers_never``: projects a day's
+    needing project must not be (the restricted and walled ones).
+    """
     if days <= 0 or not ledger:
         return []
     rng = random.Random(f"{seed}\x00concurrency")
     candidates: list[tuple[str, str, str, int]] = []
     for needer, deps in sorted(ledger.depends_on.items()):
+        if needer in needers_never:
+            continue
         for owner in deps:
+            if owners_only is not None and owner not in owners_only:
+                continue
             for fact_id in ledger.by_project.get(owner, []):
                 record = ledger.facts[fact_id]
                 if record.attribute.name not in attributes:
