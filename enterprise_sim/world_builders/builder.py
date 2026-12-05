@@ -49,6 +49,7 @@ from enterprise_sim.world_builders.names import (
     pick,
     slugify,
 )
+from enterprise_sim.world_builders.turnover import apply_turnover
 
 __all__ = ["build_world"]
 
@@ -150,6 +151,33 @@ _SUBGOAL_BANK: tuple[str, ...] = (
 
 _SENIORITY_BANK: tuple[str, ...] = ("senior", "mid", "mid", "junior")
 
+#: Department -> realistic project names (``[org] project_names``).
+_PROJECT_NAMES: dict[str, tuple[str, ...]] = {
+    "engineering": ("Checkout Rewrite", "Search Relevance", "Mobile Onboarding", "Billing Service"),
+    "retail": ("Spring Assortment", "Store Replenishment", "Private Label Launch"),
+    "data_engineering": ("Orders Ingestion", "Warehouse Migration", "Clickstream Pipeline"),
+    "data_analytics": ("Revenue Dashboard", "Churn Analysis", "Pricing Experiments"),
+    "security": ("Zero Trust Rollout", "Vulnerability Program", "Audit Readiness"),
+    "finance": ("Close Automation", "Annual Budget", "Vendor Consolidation"),
+    "people_ops": ("Engineering Hiring", "Performance Cycle", "Benefits Renewal"),
+    "support": ("Ticket Deflection", "Escalation Desk", "Help Center Refresh"),
+    "sales": ("Enterprise Pipeline", "Partner Channel", "Renewals Drive"),
+    "marketing": ("Product Launch", "Demand Campaign", "Brand Refresh"),
+    "legal": ("Contract Templates", "Privacy Program", "Entity Restructure"),
+}
+
+#: Call-sign suffixes for the second and later squads of one team shape.
+_SQUAD_NAMES: tuple[str, ...] = (
+    "Alpha",
+    "Bravo",
+    "Charlie",
+    "Delta",
+    "Echo",
+    "Foxtrot",
+    "Golf",
+    "Hotel",
+)
+
 # Maps a team title to a believable individual-contributor noun.
 _IC_NOUNS: tuple[tuple[str, str], ...] = (
     ("engineering", "Engineer"),
@@ -226,6 +254,45 @@ class _WorldBuilder:
         for index, spec in enumerate(archetypes):
             self._build_department(index, spec)
         self._write_affinities()
+        if self._config.isolation.enabled:
+            from enterprise_sim.world_builders.walls import unique_staff_names
+
+            unique_staff_names(self._world, self._ctx.rng("walls", "names"))
+        if self._config.org.homonyms:
+            from enterprise_sim.world_builders.homonyms import plant_homonyms
+
+            plant_homonyms(self._world, self._config.org.homonyms, self._ctx.rng("homonyms"))
+        if self._config.org.reorgs:
+            from datetime import datetime as _dt
+            from datetime import time as _time
+
+            from enterprise_sim.world_builders.reorgs import plan_reorgs
+
+            sim = self._config.simulation
+            plan_reorgs(
+                self._world,
+                self._config.org.reorgs,
+                self._ctx.rng("reorgs"),
+                start=_dt.combine(sim.period_start, _time(9, 0)),
+                span_days=(sim.period_end - sim.period_start).days,
+                horizon_days=self._config.org.horizon_days,
+            )
+        if self._config.org.merger_days:
+            from datetime import datetime as _dtm
+            from datetime import time as _tm
+
+            from enterprise_sim.world_builders.mergers import plan_merger
+
+            sim = self._config.simulation
+            plan_merger(
+                self._world,
+                self._ctx.rng("merger"),
+                start=_dtm.combine(sim.period_start, _tm(9, 0)),
+                span_days=(sim.period_end - sim.period_start).days,
+                merger_days=self._config.org.merger_days,
+                department=self._config.org.merger_department,
+            )
+        apply_turnover(self._world, self._config, self._ctx, self._slugs)
         return self._world
 
     # -- archetype selection ------------------------------------------------
@@ -263,10 +330,23 @@ class _WorldBuilder:
         vertical = self._config.company.vertical.strip().lower()
         primary = _VERTICAL_ALIASES.get(vertical)
         if primary not in registered:
-            primary = sorted(registered)[0]
+            claimed = sorted(
+                name
+                for name, spec in registered.items()
+                if vertical in getattr(spec, "verticals", ())
+            )
+            primary = claimed[0] if claimed else sorted(registered)[0]
 
-        ordered = [primary] + [name for name in sorted(registered) if name != primary]
-        limit = min(self._profile().max_departments, len(ordered))
+        # The legacy built-ins keep their place right after the primary, so a
+        # size band's first two departments are what they always were; any
+        # further archetype (reached only with [org] max_departments) follows in
+        # a seeded order.
+        legacy = [n for n in sorted(registered) if n in _LEAD_ROLE and n != primary]
+        rest = sorted(n for n in registered if n not in _LEAD_ROLE and n != primary)
+        self._ctx.rng("dept_order").shuffle(rest)
+        ordered = [primary, *legacy, *rest]
+        cap = self._config.org.max_departments or self._profile().max_departments
+        limit = min(cap, len(ordered))
         return [_as_spec(registered[name]) for name in ordered[:limit]]
 
     def _validate_project_departments(self, archetypes: list[DepartmentArchetypeSpec]) -> None:
@@ -355,23 +435,49 @@ class _WorldBuilder:
         team_leads: list[str] = []
         dept_head: str | None = None
         for shape in spec.team_shapes:
-            team_id, members, lead_id = self._build_team(spec, dept_id, shape, t)
-            people_by_team[team_id] = members
-            team_leads.append(lead_id)
-            if dept_head is None:
-                dept_head = lead_id
+            for squad in self._squads(spec, shape, t):
+                team_id, members, lead_id = self._build_team(spec, dept_id, squad, t)
+                people_by_team[team_id] = members
+                team_leads.append(lead_id)
+                if dept_head is None:
+                    dept_head = lead_id
 
         assert dept_head is not None  # every archetype declares ≥1 team shape.
         # Reporting + leadership lines: head leads the department; other team
         # leads report to the head.
         self._add_edge(E_LEADS, dept_head, dept_id)
-        self._mark_role(dept_head, _LEAD_ROLE.get(spec.name))
+        self._mark_role(dept_head, spec.lead_role or _LEAD_ROLE.get(spec.name))
         for lead_id in team_leads:
             if lead_id != dept_head:
                 self._add_edge(E_REPORTS_TO, lead_id, dept_head)
 
         self._build_initiatives(spec, dept_id, dept_head, goal_ids, people_by_team)
         self._seed_team_affinities(people_by_team)
+
+    def _squads(self, spec: DepartmentArchetypeSpec, shape: TeamShape, t: float) -> list[TeamShape]:
+        """The squads one team shape staffs (``[org] squads_per_team``; default one).
+
+        A department's own ``squads_per_team`` overrides ``[org]``'s for it alone.
+        The size band biases the pick toward the high end like head-counts do;
+        a second and later squad is the same shape with a call-sign suffix.
+        """
+        own = next(
+            (d.squads_range for d in self._config.departments if d.archetype == spec.name),
+            None,
+        )
+        lo, hi = own or self._config.org.squads_range
+        if hi <= 1:
+            return [shape]
+        rng = self._ctx.rng("squads", spec.name, shape.title)
+        count = max(lo, min(hi, round(lo + t * (hi - lo)) + rng.choice((-1, 0, 0, 1))))
+        if count <= 1:
+            return [shape]
+        return [
+            TeamShape(
+                f"{shape.title} {_SQUAD_NAMES[i % len(_SQUAD_NAMES)]}", shape.count, shape.skills
+            )
+            for i in range(count)
+        ]
 
     def _build_team(
         self, spec: DepartmentArchetypeSpec, dept_id: str, shape: TeamShape, t: float
@@ -401,6 +507,11 @@ class _WorldBuilder:
             if is_lead:
                 lead_id = person_id
                 self._add_edge(E_LEADS, person_id, team_id)
+                base_title = next(
+                    (t for t in spec.team_lead_roles if shape.title.startswith(t)), None
+                )
+                if base_title is not None:
+                    self._mark_role(person_id, spec.team_lead_roles[base_title])
             else:
                 self._add_edge(E_REPORTS_TO, person_id, lead_id)
         return team_id, members, lead_id
@@ -423,7 +534,7 @@ class _WorldBuilder:
         if is_lead:
             title = f"{shape.title} Lead"
         else:
-            title = f"{seniority.title()} {_ic_noun(shape.title)}"
+            title = f"{seniority.title()} {spec.ic_noun or _ic_noun(shape.title)}"
 
         expertise = self._expertise(shape, rng)
         self._add_node(
@@ -492,6 +603,10 @@ class _WorldBuilder:
             self._add_edge(E_ADVANCES_GOAL, program_id, goal_id)
 
         roster = [pid for members in people_by_team.values() for pid in members]
+        if self._walls_here(spec):
+            self._build_walled_projects(spec, program_id, dept_head, roster, goal_ids)
+            self._build_config_projects(spec, program_id, dept_head, roster)
+            return
         for playbook in spec.playbooks:
             scenario_id = f"initiative:{spec.name}-{slugify(playbook)}"
             title = f"{playbook.replace('_', ' ').title()} ({display})"
@@ -533,7 +648,7 @@ class _WorldBuilder:
         B have realistic project teams to draw on.
         """
         project_id = project_id or f"project:{slugify(playbook)}-{spec.name}"
-        display = name or f"{playbook.replace('_', ' ').title()} Delivery"
+        display = name or self._project_name(spec, playbook)
         self._add_node(
             project_id,
             N_PROJECT,
@@ -561,6 +676,92 @@ class _WorldBuilder:
             self._add_member(pid, project_id, "reviewer")
 
         self._seed_project_affinities(project_id, [lead_id, *others])
+
+    def _walls_here(self, spec: DepartmentArchetypeSpec) -> bool:
+        isolation = self._config.isolation
+        if not isolation.enabled:
+            return False
+        return spec.name == (isolation.department or self._primary_department)
+
+    def _build_walled_projects(
+        self,
+        spec: DepartmentArchetypeSpec,
+        program_id: str,
+        dept_head: str,
+        roster: list[str],
+        goal_ids: list[str],
+    ) -> None:
+        """The department's walled projects, via :func:`assign_walls`.
+
+        One playbook and one topic stem for all of them; each has its own scenario,
+        lead and staff; the department head owns the initiatives but is on no staff.
+        """
+        from enterprise_sim.world_builders.walls import E_WALLED_FROM, assign_walls
+
+        isolation = self._config.isolation
+        playbook = spec.playbooks[0] if spec.playbooks else "build_software"
+        bank = _PROJECT_NAMES.get(spec.name) or (f"{spec.name.replace('_', ' ').title()} Program",)
+        rng = self._ctx.rng("walls", spec.name)
+        topic = rng.choice(bank)
+        count = isolation.walled_projects
+        plan = assign_walls(
+            count,
+            [isolation.side_of(n) for n in range(1, count + 1)],
+            [pid for pid in roster if pid != dept_head],
+            topic,
+            rng,
+        )
+        ids: list[tuple[str, int]] = []
+        for project in plan:
+            slug = project.slug
+            scenario_id = f"initiative:walled-{slug}"
+            self._add_node(
+                scenario_id,
+                N_INITIATIVE,
+                props={
+                    "type": "scenario",
+                    "name": project.name,
+                    "playbook": playbook,
+                    "department": spec.name,
+                },
+                aliases=[project.name],
+            )
+            self._add_edge(E_SUBINITIATIVE_OF, scenario_id, program_id)
+            self._add_edge(E_OWNS_INITIATIVE, dept_head, scenario_id)
+            for goal_id in goal_ids:
+                self._add_edge(E_ADVANCES_GOAL, scenario_id, goal_id)
+            project_id = f"project:{slug}"
+            self._build_project(
+                spec,
+                scenario_id,
+                playbook,
+                project.lead,
+                list(project.staff),
+                project_id=project_id,
+                name=project.name,
+                description=f"Client engagement: {project.name}.",
+            )
+            node = self._world.get_node(project_id)
+            assert node is not None
+            node.props["walled"] = True
+            node.props["wall_side"] = project.side
+            ids.append((project_id, project.side))
+        for i, (a, side_a) in enumerate(ids):
+            for b, side_b in ids[i + 1 :]:
+                if side_a != side_b:
+                    self._add_edge(E_WALLED_FROM, a, b)
+
+    def _project_name(self, spec: DepartmentArchetypeSpec, playbook: str) -> str:
+        """A default project's display name.
+
+        ``<Playbook> Delivery`` unless ``[org] project_names`` is on, then a
+        seeded pick from the department's bank (:data:`_PROJECT_NAMES`).
+        """
+        legacy = f"{playbook.replace('_', ' ').title()} Delivery"
+        bank = _PROJECT_NAMES.get(spec.name)
+        if not self._config.org.project_names or not bank:
+            return legacy
+        return self._ctx.rng("project_name", spec.name, playbook).choice(bank)
 
     def _build_config_projects(
         self,

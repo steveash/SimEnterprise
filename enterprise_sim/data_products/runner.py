@@ -47,6 +47,7 @@ from enterprise_sim.data_products import questions as questions_mod
 from enterprise_sim.data_products.config import AuthoringMode, DataRunConfig
 from enterprise_sim.data_products.linking import LinkageError, load_world_kg
 from enterprise_sim.data_products.lint import projected_rows, require_clean
+from enterprise_sim.data_products.messiness import apply_data_messiness
 from enterprise_sim.data_products.questions import QuestionState
 from enterprise_sim.data_products.sampler import sample_scenario
 from enterprise_sim.data_products.scenarios import DATA_SCENARIOS, discover_scenarios
@@ -73,7 +74,7 @@ class ScenarioRunResult:
 
     scenario: str
     data_dir: Path
-    spec: ScenarioSpec
+    spec: ScenarioSpec | None  # None for a scripted scenario (data_products.scripted)
     iterations_run: int
     rows_by_table: dict[str, int]
     questions_total: int
@@ -301,6 +302,10 @@ def _run_scenario(
         questions_mod.questions_payload(spec, states, iterations_run=iterations_run),
     )
 
+    quirk_counts = apply_data_messiness(
+        spec.model_dump(mode="json"), data_dir, config.messiness, seed=config.seed
+    )
+
     answerable = sum(1 for state in states if state.answerable)
     summary = {
         "schema_version": DATA_SCHEMA_VERSION,
@@ -322,6 +327,7 @@ def _run_scenario(
         "rows_by_table": dict(report.rows_by_table),
         "iterations": iteration_stats,
         "questions": {"total": len(states), "answerable": answerable},
+        "quirks": quirk_counts,
         "llm_cost_usd": (round(client.cost.total_cost_usd, 6) if client is not None else 0.0),
     }
 
@@ -332,6 +338,53 @@ def _run_scenario(
         iterations_run=iterations_run,
         rows_by_table=dict(report.rows_by_table),
         questions_total=len(states),
+        questions_answerable=answerable,
+    )
+    return result, summary
+
+
+def _run_scripted_scenario(
+    name: str, config: DataRunConfig, world_dir: Path, world: World
+) -> tuple[ScenarioRunResult, dict[str, Any]]:
+    """Run one scripted scenario (``data_products.scripted``) into ``<world>/data/<name>/``."""
+    from enterprise_sim.data_products.scripted import SCRIPTED_SCENARIOS, run_scripted
+
+    plugin = SCRIPTED_SCENARIOS.get(name)
+    data_dir = scenario_dir(world_dir, name)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    rows, total, answerable, _ = run_scripted(
+        plugin,
+        world,
+        data_dir,
+        seed=config.seed,
+        start=config.window.start,
+        end=config.window.end,
+        messiness=config.messiness,
+    )
+    summary = {
+        "schema_version": DATA_SCHEMA_VERSION,
+        "generator": {"name": "enterprise-sim", "version": __version__},
+        "created_at": datetime.now(UTC).isoformat(),
+        "scenario": name,
+        "title": plugin.title,
+        "scripted": True,
+        "seed": config.seed,
+        "window": {
+            "start": config.window.start.isoformat(),
+            "end": config.window.end.isoformat(),
+        },
+        "dir": f"{DATA_DIR}/{name}/",
+        "rows_by_table": dict(rows),
+        "questions": {"total": total, "answerable": answerable},
+        "llm_cost_usd": 0.0,
+    }
+    result = ScenarioRunResult(
+        scenario=name,
+        data_dir=data_dir,
+        spec=None,
+        iterations_run=1,
+        rows_by_table=dict(rows),
+        questions_total=total,
         questions_answerable=answerable,
     )
     return result, summary
@@ -378,7 +431,14 @@ def execute_data_run(
 
     discover_paths(plugin_paths())
     registry = discover_scenarios()
-    unknown = [name for name in config.scenarios if name not in set(registry.names())]
+    from enterprise_sim.data_products.scripted import SCRIPTED_SCENARIOS, load_builtin
+
+    load_builtin()
+    scripted = set(SCRIPTED_SCENARIOS.names())
+    both = sorted(scripted & set(registry.names()))
+    if both:
+        raise ValueError(f"data scenario names registered twice (DSL and scripted): {both}")
+    unknown = [name for name in config.scenarios if name not in set(registry.names()) | scripted]
     if unknown:
         # Fail before any world-build or sampling cost, with the registry's
         # clean known-names message.
@@ -392,7 +452,10 @@ def execute_data_run(
     for index, name in enumerate(config.scenarios):
         if on_scenario is not None:
             on_scenario(name, index, len(config.scenarios))
-        result, summary = _run_scenario(name, config, target, world, client)
+        if name in scripted:
+            result, summary = _run_scripted_scenario(name, config, target, world)
+        else:
+            result, summary = _run_scenario(name, config, target, world, client)
         results.append(result)
         summaries[name] = summary
 

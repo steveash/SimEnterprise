@@ -274,7 +274,8 @@ class Resolver:
         Returns:
             A :class:`Resolution` with the picks and any written edge ids.
         """
-        candidates = self._candidates(selector, anchor)
+        candidates = [n for n in self._candidates(selector, anchor) if _employed(n, at)]
+        candidates = self._within_walls(candidates, selector, anchor, at)
         ranked = self._rank(candidates, selector, anchor)
         selected = self._draw(ranked, selector, rng)
 
@@ -296,6 +297,30 @@ class Resolver:
         )
 
     # -- candidate query + exclude -----------------------------------------
+
+    def _within_walls(
+        self, candidates: list[Node], selector: Selector, anchor: str | None, at: datetime
+    ) -> list[Node]:
+        """A walled project's binds draw only from its staff.
+
+        Candidates outside the staff are dropped. When the selector's filters match
+        none of the staff (the lead role is held by the department head, who staffs
+        no walled project), the whole employed staff of the selector's type is the
+        pool, so every walled document is still written by its own project's people.
+        """
+        from enterprise_sim.world_builders.walls import staff_of
+
+        staff = staff_of(self._world, anchor)
+        if staff is None:
+            return candidates
+        inside = [n for n in candidates if n.id in staff]
+        if inside:
+            return inside
+        return [
+            n
+            for n in self._world.nodes_by_type(selector.type)
+            if n.id in staff and n.id not in selector.exclude and _employed(n, at)
+        ]
 
     def _candidates(self, selector: Selector, anchor: str | None) -> list[Node]:
         """Query by type, apply ``where`` filters, then drop excluded/over-cap."""
@@ -482,3 +507,16 @@ def _weighted_pop(pool: list[tuple[Node, float]], rng: random.Random) -> Node:
             return pool.pop(index)[0]
     # Floating-point guard: return the last element if rounding overshoots.
     return pool.pop()[0]
+
+
+def _employed(node: Node, at: datetime) -> bool:
+    """Whether ``node`` is on staff at ``at`` (``[org]`` turnover; see world_builders.turnover).
+
+    Only nodes that carry ``joined_at``/``left_at`` are ever excluded, so a
+    world without turnover resolves exactly as before.
+    """
+    joined = node.props.get("joined_at")
+    if joined is not None and datetime.fromisoformat(str(joined)) > at:
+        return False
+    left = node.props.get("left_at")
+    return not (left is not None and datetime.fromisoformat(str(left)) <= at)

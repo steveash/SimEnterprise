@@ -27,6 +27,7 @@ function of ``(event, view)`` — deterministic given a deterministic backend.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -34,7 +35,9 @@ from datetime import datetime
 
 from enterprise_sim.core.events import Event
 from enterprise_sim.core.llm import LLMClient, Prompt, assemble_prompt
+from enterprise_sim.core.llm.brief import facts_block_for
 from enterprise_sim.core.world import Edge, Node, WorldView
+from enterprise_sim.facts.ledger import required_values
 from enterprise_sim.producers.artifact import (
     Mention,
     ProducedArtifact,
@@ -42,9 +45,12 @@ from enterprise_sim.producers.artifact import (
 )
 from enterprise_sim.producers.grounding import (
     Roster,
+    author_roles,
     detect_unresolved_names,
     tag_mentions,
 )
+from enterprise_sim.producers.noise import ProseNoise
+from enterprise_sim.producers.sensitive import SensitivePlanter
 
 __all__ = ["MarkdownProducer", "ProducerContext"]
 
@@ -73,6 +79,38 @@ class ProducerContext:
     company_profile: str = ""
     scenario_context: str = ""
     artifacts_dir: str = "artifacts"
+    #: ``[messiness]`` for this scenario's prose (``None``: clean).
+    noise: ProseNoise | None = None
+    #: ``[formats]`` overrides: deliverable kind -> producer name.
+    formats: tuple[tuple[str, str], ...] = ()
+    #: ``[privacy]`` planter of labelled sensitive sentences (``None``: none).
+    sensitive: SensitivePlanter | None = None
+    #: ``[chat] rate`` and the world seed that picks which documents get a thread.
+    chat_rate: float = 0.0
+    seed: int = 0
+
+    def wants_chat(self, event_id: str) -> bool:
+        """Whether the document of ``event_id`` also gets a chat thread (seeded)."""
+        if self.chat_rate <= 0:
+            return False
+        digest = hashlib.sha256(f"chat\x00{self.seed}\x00{event_id}".encode()).hexdigest()
+        return int(digest[:8], 16) / 0xFFFFFFFF < self.chat_rate
+
+    def messy(self, text: str, *, key: str, roster: Roster, keep: Sequence[str] = ()) -> str:
+        """``text`` with this scenario's messiness applied (quirks logged under ``key``).
+
+        The one place every producer passes generated prose through; a clean
+        context returns ``text`` unchanged. ``keep``: values the noise leaves as
+        written (an event's :func:`~enterprise_sim.facts.ledger.required_values`).
+        """
+        if self.noise is None and self.sensitive is None:
+            return text
+        people = [(e.entity_id, e.canonical) for e in roster.entries if e.entity_type == "Person"]
+        if self.sensitive is not None and "#" not in key:
+            text = self.sensitive.apply(text, key=key, people=people)
+        if self.noise is None:
+            return text
+        return self.noise.apply(text, key=key, people=people, keep=keep)
 
 
 class MarkdownProducer:
@@ -111,7 +149,7 @@ class MarkdownProducer:
         artifact_id = _artifact_id_for(event)
         path = f"{ctx.artifacts_dir}/{_slug(artifact_id)}.md"
 
-        authors = _resolve_people(event, view, _AUTHOR_ROLES)
+        authors = _resolve_people(event, view, author_roles(event, _AUTHOR_ROLES))
         reviewers = _resolve_people(event, view, _REVIEWER_ROLES)
         candidates = _candidate_references(view, exclude=artifact_id)
 
@@ -127,6 +165,9 @@ class MarkdownProducer:
             candidates=candidates,
             ctx=ctx,
             path=path,
+        )
+        prose = ctx.messy(
+            prose, key=artifact_id, roster=roster, keep=required_values(event.payload)
         )
 
         body = _render_markdown(
@@ -301,6 +342,10 @@ def _task_brief(
         lines.append(f"Authored by: {_names(authors)}.")
     if reviewers:
         lines.append(f"Reviewed by: {_names(reviewers)}.")
+    facts = facts_block_for(event.payload)
+    if facts:
+        lines.append("")
+        lines.append(facts)
     lines.append("")
     lines.append(roster.roster_block())
     if candidates:

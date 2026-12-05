@@ -37,12 +37,16 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
+from enterprise_sim.assembly.agent_sessions import build_sessions
+from enterprise_sim.assembly.code_repo import build_repositories
+from enterprise_sim.assembly.messy_docs import apply_document_messiness
+from enterprise_sim.assembly.views import document_view
 from enterprise_sim.authoring.lowering import lower_playbook
 from enterprise_sim.authoring.sdk import Playbook as SdkPlaybook
 from enterprise_sim.core.config import WorldConfig
-from enterprise_sim.core.events import EventJournal
+from enterprise_sim.core.events import Event, EventJournal
 from enterprise_sim.core.llm import LLMClient
 from enterprise_sim.core.registry import (
     PLAYBOOKS,
@@ -53,12 +57,24 @@ from enterprise_sim.core.registry.binding import BindingMap
 from enterprise_sim.core.sim.calendar import WorkingCalendar
 from enterprise_sim.core.sim.scheduler import Scheduler, ValidationIssue
 from enterprise_sim.core.sim.spec import Activation, Scenario
-from enterprise_sim.core.world import Node, World
+from enterprise_sim.core.world import Edge, Node, World
+from enterprise_sim.facts import (
+    assertion_edges,
+    assign_assertions,
+    attach,
+    build_ledger,
+    ledger_graph,
+)
 from enterprise_sim.jobs.control import RunControl, RunPaused
 from enterprise_sim.jobs.progress import NullSink, ProgressEvent, ProgressSink
 from enterprise_sim.producers.artifact import ProducedArtifact, apply_to_world
+from enterprise_sim.producers.chat import ChatProducer
 from enterprise_sim.producers.jira import JiraProducer
 from enterprise_sim.producers.markdown import MarkdownProducer, ProducerContext
+from enterprise_sim.producers.noise import ProseNoise, is_clean
+from enterprise_sim.producers.outlook import InviteProducer, OutlookProducer
+from enterprise_sim.producers.pptx import PptxProducer
+from enterprise_sim.producers.sensitive import SensitivePlanter
 from enterprise_sim.producers.word import WordProducer
 
 
@@ -246,18 +262,87 @@ def build_corpus(
                     company_profile=company_profile,
                     scenario_context=_scenario_context(initiative),
                     artifacts_dir=f"artifacts/{_slug(initiative.id)}",
+                    noise=None
+                    if is_clean(config.messiness)
+                    else ProseNoise(config.messiness, seed=config.seed),
+                    formats=format_overrides(config),
+                    sensitive=SensitivePlanter(
+                        config.privacy.sensitive_rate,
+                        seed=config.seed,
+                        department=str(initiative.props.get("department", "")),
+                    )
+                    if config.privacy.sensitive_rate > 0
+                    else None,
+                    chat_rate=config.chat.rate,
+                    seed=config.seed,
                 ),
             )
         )
 
-    num_artifacts = sum(_deliverable_count(plan.journal) for plan in plans)
+    # -- Phase 1b: the fact ledger (off unless [facts] per_project > 0). -------
+    # Facts and their versions join the KG; each deliverable event learns which
+    # facts its document states (payload["facts"]), in global render order.
+    ledger = build_ledger(
+        world,
+        config.facts,
+        seed=config.seed,
+        start=config.simulation.period_start,
+        end=config.simulation.period_end,
+    )
+    if ledger and config.concurrency.days > 0:
+        # concurrent days (facts.concurrency): a mid-day change found by its owner team,
+        # and the citing team's work before and after it, planted before the KG is written
+        from enterprise_sim.facts.concurrency import plan_concurrency
+
+        planted = plan_concurrency(
+            world,
+            ledger,
+            config.concurrency.days,
+            seed=config.seed,
+            start=datetime.combine(config.simulation.period_start, datetime.min.time()),
+            end=datetime.combine(config.simulation.period_end, datetime.max.time()),
+            attributes=config.concurrency.attributes,
+            **_owner_restricted(world, config),
+        )
+        _journal_planted(planted, plans, journal)
+    if ledger and config.caveats.count > 0:
+        # caveats (facts.caveats): an owner-team document states a value with the
+        # exception or adjustment that changes it; never on a concurrent day's fact
+        from enterprise_sim.facts.caveats import plan_caveats
+
+        taken = frozenset(
+            str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
+        )
+        noted = plan_caveats(
+            world,
+            ledger,
+            config.caveats.count,
+            seed=config.seed,
+            start=datetime.combine(config.simulation.period_start, datetime.min.time()),
+            end=datetime.combine(config.simulation.period_end, datetime.max.time()),
+            avoid=taken,
+            distractors=config.caveats.distractors,
+        )
+        _journal_planted(noted, plans, journal)
+    if ledger:
+        ledger_graph(world, ledger)
+        people_of = _people_by_department(world)
+        assertions = assign_assertions(
+            ledger, journal.ordered(), config.facts, seed=config.seed, people_of=people_of
+        )
+        attach(journal.ordered(), assertions)
+
+    num_artifacts = sum(_deliverable_count(plan.journal, plan.ctx) for plan in plans)
     progress.emit(
         ProgressEvent.now(
             "scheduled",
             events=len(journal),
             artifacts_total=num_artifacts,
             scenarios=[
-                {"id": plan.initiative_id, "artifacts": _deliverable_count(plan.journal)}
+                {
+                    "id": plan.initiative_id,
+                    "artifacts": _deliverable_count(plan.journal, plan.ctx),
+                }
                 for plan in plans
             ],
         )
@@ -299,6 +384,28 @@ def build_corpus(
     for scenario_artifacts in rendered:
         apply_to_world(world, scenario_artifacts)
         artifacts.extend(scenario_artifacts)
+    if ledger and config.code.enabled:
+        repo = build_repositories(
+            world,
+            ledger,
+            journal,
+            end=datetime.combine(config.simulation.period_end, calendar.day_end),
+        )
+        apply_to_world(world, repo)
+        artifacts.extend(repo)
+        if config.code.sessions_per_project > 0:
+            sessions = build_sessions(
+                world, ledger, journal, per_project=config.code.sessions_per_project
+            )
+            apply_to_world(world, sessions)
+            artifacts.extend(sessions)
+    if ledger:
+        by_id = {event.id: event for event in journal.ordered()}
+        for artifact in artifacts:
+            source = by_id.get(str(artifact.node.props.get("event", "")))
+            if source is not None:
+                for edge in assertion_edges(artifact.artifact_id, source):
+                    world.add_edge(edge)
 
     return CorpusResult(
         journal=journal,
@@ -308,7 +415,17 @@ def build_corpus(
     )
 
 
-def _deliverable_count(journal: EventJournal) -> int:
+def _people_by_department(world: World) -> dict[str, tuple[str, ...]]:
+    """Display names of each department's people (for owner-style fact values)."""
+    out: dict[str, list[str]] = {}
+    for node in world.nodes_by_type("Person"):
+        name = node.props.get("name")
+        if name and "joined_at" not in node.props:
+            out.setdefault(str(node.props.get("department", "")), []).append(str(name))
+    return {dept: tuple(sorted(names)) for dept, names in out.items()}
+
+
+def _deliverable_count(journal: EventJournal, ctx: ProducerContext | None = None) -> int:
     """Number of *render tasks* in ``journal`` — one per (deliverable × bound producer).
 
     A one-to-many fan-out (``backlog`` → ``markdown`` + ``jira``, D6) renders a
@@ -317,7 +434,8 @@ def _deliverable_count(journal: EventJournal) -> int:
     estimate equal to the artifact count the run actually produces.
     """
     return sum(
-        len(_producers_for(event.deliverable.kind))
+        len(_producers_for(event.deliverable.kind, ctx.formats if ctx else ()))
+        + (1 if ctx is not None and ctx.wants_chat(event.id) else 0)
         for event in journal.ordered()
         if event.deliverable is not None
     )
@@ -448,12 +566,89 @@ def _project_for(initiative: Node, world: World) -> str | None:
 # ``markdown`` *and* ``jira`` — the multi-modal fan-out (D6): one event renders both
 # a narrative markdown twin and a Jira issue. Producer instances are stateless and
 # reused across the run.
-_Producer = MarkdownProducer | WordProducer | JiraProducer
+_Producer = MarkdownProducer | WordProducer | JiraProducer | PptxProducer | OutlookProducer
 _PRODUCERS: dict[str, _Producer] = {
     MarkdownProducer.name: MarkdownProducer(),
     WordProducer.name: WordProducer(),
     JiraProducer.name: JiraProducer(),
+    PptxProducer.name: PptxProducer(),
+    OutlookProducer.name: OutlookProducer(),
+    InviteProducer.name: InviteProducer(),
 }
+
+_CHAT = ChatProducer()
+
+#: ``[formats]`` switch -> (kit kinds it rebinds, producer name).
+_FORMAT_SWITCHES: dict[str, tuple[tuple[str, ...], str]] = {
+    "decks": (("business_review", "board_pack", "launch_plan"), PptxProducer.name),
+    "email": (
+        (
+            "escalation_note",
+            "incident_comms",
+            "offer_approval",
+            "pricing_exception",
+            "purchase_request",
+        ),
+        OutlookProducer.name,
+    ),
+    "invites": (("forecast_call", "csat_review", "access_review"), InviteProducer.name),
+}
+
+
+def _owner_restricted(world: World, config: WorldConfig) -> dict[str, frozenset[str]]:
+    """The planner's project limits for ``[concurrency] owner_restricted`` (else none).
+
+    Owners come from the restricted projects of ``[access]``, chosen by the same function
+    the reader lists use (``exporters.access.restricted_projects``), so the two always
+    agree. Needers are never restricted or walled.
+    """
+    if not config.concurrency.owner_restricted:
+        return {}
+    from enterprise_sim.exporters.access import restricted_projects
+
+    projects: dict[str, dict[str, Any]] = {
+        n.id: {"type": "Project", "props": dict(n.props)} for n in world.nodes_by_type("Project")
+    }
+    restricted = restricted_projects(projects, {"access": config.access.model_dump()})
+    walled = {pid for pid, n in projects.items() if n["props"].get("walled")}
+    return {
+        "owners_only": frozenset(restricted),
+        "needers_never": frozenset(restricted | walled),
+    }
+
+
+def _journal_planted(
+    events: list[Event], plans: list[_ScenarioPlan], journal: EventJournal
+) -> None:
+    """Add planted events (``facts.concurrency``, ``facts.caveats``) to the journal.
+
+    The one way a planted event enters a world. Each names its project among its
+    ``subjects``, as a scheduled event does, so its documents carry the ``expresses``
+    edge that the reader lists' project and walled rules key on: a planted document of
+    a restricted or walled project is restricted like every other document of it.
+    """
+    by_initiative = {plan.initiative_id: plan for plan in plans}
+    for event in events:
+        if event.project is None:
+            raise ValueError(f"{event.id}: a planted event names no project")
+        if event.project not in event.subjects:
+            event.subjects.insert(0, event.project)
+        plan = by_initiative.get(event.initiative or "")
+        if plan is None:
+            continue
+        journal.append(event)
+        plan.journal.append(event)
+
+
+def format_overrides(config: WorldConfig) -> tuple[tuple[str, str], ...]:
+    """The ``[formats]`` rebindings of ``config``, as ``(kind, producer)`` pairs."""
+    pairs: list[tuple[str, str]] = []
+    for switch, (kinds, producer) in _FORMAT_SWITCHES.items():
+        if getattr(config.formats, switch):
+            pairs.extend((kind, producer) for kind in kinds)
+    return tuple(sorted(pairs))
+
+
 _BINDING = BindingMap(default=MarkdownProducer.name)
 for _kind in WordProducer.handles:
     _BINDING.bind(_kind, WordProducer.name)
@@ -466,12 +661,16 @@ def _producer_for(kind: str) -> _Producer:
     return _PRODUCERS[_BINDING.producer_names(kind)[0]]
 
 
-def _producers_for(kind: str) -> list[_Producer]:
+def _producers_for(kind: str, overrides: tuple[tuple[str, str], ...] = ()) -> list[_Producer]:
     """Resolve a deliverable kind to *every* producer bound to it (fan-out, D6).
 
     A one-to-many binding (``backlog`` → ``markdown`` + ``jira``) renders one event
     through each bound producer in declared order, so the fan-out is deterministic.
+    A ``[formats]`` override replaces the binding of its kind with one producer.
     """
+    for bound_kind, producer in overrides:
+        if bound_kind == kind:
+            return [_PRODUCERS[producer]]
     return [_PRODUCERS[name] for name in _BINDING.producer_names(kind)]
 
 
@@ -513,20 +712,41 @@ def _render_scenario(
             continue
         if control is not None and control.should_pause():
             raise RunPaused()
-        view = world.projection(at=event.timestamp)
-        producers = _producers_for(event.deliverable.kind)
+        view = document_view(world, event)
+        producers = _producers_for(event.deliverable.kind, ctx.formats)
         produced = [producer.produce(event, view, client, ctx) for producer in producers]
+        if ctx.wants_chat(event.id):
+            produced.append(_CHAT.produce(event, view, client, ctx))
+        if ctx.sensitive is not None:
+            for artifact in produced:
+                labels = ctx.sensitive.labels(artifact.artifact_id)
+                if labels:
+                    artifact.node.props["sensitive"] = labels
+                    for label in labels:
+                        artifact.edges.append(
+                            Edge(
+                                f"edge:mentions_sensitive:{artifact.artifact_id}->{label['entity']}",
+                                "mentions_sensitive",
+                                artifact.artifact_id,
+                                label["entity"],
+                                event.timestamp,
+                                props={"category": label["category"]},
+                            )
+                        )
+        if ctx.noise is not None:
+            produced += apply_document_messiness(produced, ctx.noise)
         apply_to_world(world, produced)
         rendered.extend(produced)
         cost = client.cost
-        for producer, artifact in zip(producers, produced, strict=True):
+        names = [p.name for p in producers] + (["chat"] if ctx.wants_chat(event.id) else [])
+        for producer_name, artifact in zip(names, produced[: len(names)], strict=True):
             done, total = counter.increment()
             progress.emit(
                 ProgressEvent.now(
                     "artifact",
                     scenario_id=scenario_id,
                     event_id=event.id,
-                    producer=producer.name,
+                    producer=producer_name,
                     path=artifact.path,
                     cached=artifact.cache_hit,
                     done=done,

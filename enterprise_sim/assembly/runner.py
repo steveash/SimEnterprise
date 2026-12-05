@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
@@ -151,7 +151,7 @@ def effective_backend(config: WorldConfig, client: LLMClient | None, *, live: bo
     """
     if client is not None:
         return client.config.backend
-    return config.model.backend.value if live else _DEFAULT_BACKEND
+    return render_backend_for(config, live=live)
 
 
 def _client_for(
@@ -177,6 +177,22 @@ def canonical_config(config: WorldConfig) -> dict[str, object]:
     """
     payload = config.model_dump(mode="json")
     payload.pop("worlds_root", None)
+    if payload.get("ladder") == {"id": None, "rung": None}:
+        payload.pop("ladder")  # unset: not even a key, so config.json is as before
+    if payload.get("access") == {"team_restricted_rate": 0.0, "restricted_projects": 0}:
+        payload.pop("access")  # unset: not even a key, so config.json is as before
+    concurrency = payload.get("concurrency")
+    if isinstance(concurrency, dict) and concurrency.get("attributes") == ["target_date", "status"]:
+        concurrency.pop("attributes")  # a late field at its default adds nothing
+    if isinstance(concurrency, dict) and concurrency.get("owner_restricted") is False:
+        concurrency.pop("owner_restricted")  # a late field at its default adds nothing
+    if payload.get("concurrency") == {"days": 0}:
+        payload.pop("concurrency")  # unset: not even a key, so config.json is as before
+    caveats = payload.get("caveats")
+    if isinstance(caveats, dict) and caveats.get("distractors") == 0:
+        caveats.pop("distractors")  # a late field at its default adds nothing
+    if payload.get("caveats") == {"count": 0}:
+        payload.pop("caveats")  # unset: not even a key, so config.json is as before
     return payload
 
 
@@ -211,10 +227,83 @@ def compute_config_digest(config: WorldConfig, *, backend: str | None = None) ->
     payload.pop("scale", None)
     payload.pop("plugins", None)
     payload.pop("data", None)
+    payload.pop("ladder", None)  # a label: which ladder rung, never what the world is
+    # ``access`` stays when set (canonical_config drops it at its default): an export with
+    # reader lists keeps only the trail rows its readers may read,
+    # so the knobs change what the export holds, and the id must name them
+    _drop_default_sections(payload)
     if backend is not None and backend != _DEFAULT_BACKEND:
         payload["render_backend"] = backend
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+#: Fields added to a diversity section after the section first shipped. Every
+#: new field of [facts], [messiness], [org], [data.messiness] or a later section
+#: must be listed here, or adding it changes the id of every world that uses the
+#: section (tests/test_world_ids.py pins example world ids).
+_LATE_FIELDS: dict[str, tuple[str, ...]] = {
+    "facts": ("entity_ids", "retraction_rate", "horizon_days", "distractor_density"),
+    "org": (
+        "project_names",
+        "horizon_days",
+        "homonyms",
+        "reorgs",
+        "merger_days",
+        "merger_department",
+    ),
+    "code": ("sessions_per_project",),
+}
+
+
+def _drop_default_sections(payload: dict[str, object]) -> None:
+    """Remove the diversity knobs left at their defaults from a digest payload.
+
+    ``[facts]``, ``[messiness]``, ``[org]`` and ``[model] offline_backend`` were
+    added after worlds were pinned by id; at their defaults they change nothing,
+    so they contribute nothing and every existing id stays byte-stable. The
+    effective offline backend reaches the digest as ``render_backend``.
+    """
+    from enterprise_sim.core.config.diversity import (
+        ChatConfig,
+        CodeConfig,
+        FactsConfig,
+        FormatsConfig,
+        MessinessConfig,
+        OrgConfig,
+        PrivacyConfig,
+    )
+    from enterprise_sim.core.config.isolation import IsolationConfig
+
+    defaults = {
+        "isolation": IsolationConfig().model_dump(mode="json"),
+        "privacy": PrivacyConfig().model_dump(mode="json"),
+        "formats": FormatsConfig().model_dump(mode="json"),
+        "chat": ChatConfig().model_dump(mode="json"),
+        "code": CodeConfig().model_dump(mode="json"),
+        "facts": FactsConfig().model_dump(mode="json"),
+        "messiness": MessinessConfig().model_dump(mode="json"),
+        "org": OrgConfig().model_dump(mode="json"),
+    }
+    for key, default in defaults.items():
+        section = payload.get(key)
+        if isinstance(section, dict):
+            # A field added to a section after its first release adds nothing
+            # at its default, so worlds pinned before it keep their ids.
+            for name in _LATE_FIELDS.get(key, ()):
+                if name in section and section[name] == default.get(name):
+                    section.pop(name)
+            original = {k: v for k, v in default.items() if k not in _LATE_FIELDS.get(key, ())}
+            if section == original:
+                payload.pop(key, None)
+    model = payload.get("model")
+    if isinstance(model, dict):
+        model.pop("offline_backend", None)
+
+
+def render_backend_for(config: WorldConfig, *, live: bool) -> str:
+    """The backend a build renders with: the provider under ``live``, else the offline one."""
+    return config.model.backend.value if live else config.model.offline_backend.value
 
 
 def compute_world_id(
@@ -230,6 +319,20 @@ def compute_world_id(
     return f"{slugify(config.company.name)}-{digest[:12]}"
 
 
+def same_config(stored: Mapping[str, object], config: WorldConfig) -> bool:
+    """Whether ``stored`` (a ``.world``/``config.json`` serialization) describes ``config``.
+
+    True when it validates to a config with the same canonical form: a serialization
+    written by an older SimEnterprise, which lacks fields added since at their
+    defaults, still describes the same world, so it is kept as it was written.
+    """
+    try:
+        loaded = WorldConfig.model_validate({**stored, "worlds_root": str(config.worlds_root)})
+    except ValueError:
+        return False
+    return canonical_config(loaded) == canonical_config(config)
+
+
 def build_world_file(
     config: WorldConfig,
     *,
@@ -238,8 +341,14 @@ def build_world_file(
     generated_at: str | None = None,
     backend: str = _DEFAULT_BACKEND,
     live: bool = False,
+    stored_config: Mapping[str, object] | None = None,
 ) -> WorldFile:
     """Build the :class:`WorldFile` for a fresh build of ``config`` (no filesystem side effects).
+
+    ``stored_config`` is the serialization to record instead of today's canonical
+    form, for a world whose config comes from an older export (a held-out fork of a
+    release keeps its base's ``config.json`` byte for byte but for ``seed`` and
+    ``company.name``). It must describe exactly ``config`` (:func:`same_config`).
 
     ``counts`` records the size of the built knowledge graph (nodes/edges/events).
     It defaults to zeros so the file can be built before a world exists;
@@ -248,6 +357,8 @@ def build_world_file(
     tally); it defaults to an empty/clean summary.
     """
     digest = compute_config_digest(config, backend=backend)
+    if stored_config is not None and not same_config(stored_config, config):
+        raise ValueError("stored_config does not describe the config being built")
     world = WorldFile.new(
         world_id=compute_world_id(config, digest=digest),
         company={
@@ -256,7 +367,7 @@ def build_world_file(
             "size": config.company.size.value,
             "description": config.company.description,
         },
-        config=canonical_config(config),
+        config=dict(stored_config) if stored_config is not None else canonical_config(config),
         config_digest=digest,
         seed=config.seed,
         window={
@@ -393,7 +504,8 @@ def execute_run(
                 },
                 at=stamp,
             )
-        w.config = config_json
+        if not same_config(w.config, config):
+            w.config = config_json  # an equivalent older serialization is kept verbatim
         w.render_backend = backend
         w.live = live if client.config.backend != _DEFAULT_BACKEND else False
         w.tool_version = __version__

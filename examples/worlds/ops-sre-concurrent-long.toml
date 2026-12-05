@@ -1,0 +1,56 @@
+# Benchmark world: Tessellate Cloud's concurrent workstreams over a longer window, so its SRE tables cover the launch
+# weeks. Like ops-sre-concurrent.toml, but the window runs to 2026-07-31 (the sre_ops scripted tables span the
+# window), and every concurrent day's found fact is a launch date ([concurrency] attributes). Measured: on all four
+# days, open SRE tables (the rota, deploys, rota changes, incidents) hold rows in the answer's launch week, so a set
+# can join the answer with world data and needs no stand-in table. Export with --with-access --with-knowledge.
+#
+#   enterprise-sim world create examples/worlds/ops-sre-concurrent-long.toml
+seed = 211
+worlds_root = "worlds"
+
+[company]
+name = "Tessellate Cloud"
+vertical = "site reliability"
+size = "large"
+description = "A cloud hosting company whose reliability team keeps the customer platform up."
+
+[simulation]
+period_start = 2026-01-05
+period_end = 2026-07-31
+
+[model]
+backend = "bedrock"
+name = "us.anthropic.claude-haiku-5-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "site_reliability"
+[[departments]]
+archetype = "engineering"
+[[departments]]
+archetype = "security"
+[[departments]]
+archetype = "support"
+[[departments]]
+archetype = "data_engineering"
+
+[facts]
+per_project = 8
+change_rate = 0.4
+cross_team = 1.0
+
+[org]
+turnover_rate = 0.1
+
+[data]
+scenarios = ["sre_ops"]
+scale_factor = 1.0
+iterations = 1
+
+[access]
+team_restricted_rate = 0.25
+restricted_projects = 2
+
+[concurrency]
+days = 4
+attributes = ["target_date"]

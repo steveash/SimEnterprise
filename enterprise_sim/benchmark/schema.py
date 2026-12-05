@@ -34,6 +34,18 @@ REASONING_TYPES: frozenset[str] = frozenset(
 )
 
 
+#: Families only a world with a fact ledger (``[facts]``) produces, so they are
+#: not part of :data:`REASONING_TYPES` (the set every world's benchmark spans).
+LEDGER_REASONING_TYPES: frozenset[str] = frozenset(
+    {
+        "temporal",  # a fact's value now / at a date / its change count.
+        "conflict",  # which documents state a stale, never-true or changed value.
+    }
+)
+#: Every reasoning family a :class:`QAPair` may carry.
+ALL_REASONING_TYPES: frozenset[str] = REASONING_TYPES | LEDGER_REASONING_TYPES
+
+
 @dataclass(frozen=True)
 class QAPair:
     """One benchmark question and its gold answer over the knowledge graph.
@@ -89,8 +101,8 @@ class QAPair:
     verified: bool = False
 
     def __post_init__(self) -> None:
-        if self.reasoning_type not in REASONING_TYPES:
-            allowed = ", ".join(sorted(REASONING_TYPES))
+        if self.reasoning_type not in ALL_REASONING_TYPES:
+            allowed = ", ".join(sorted(ALL_REASONING_TYPES))
             raise ValueError(f"reasoning_type {self.reasoning_type!r} is not one of: {allowed}")
         # Normalize expected_ids/tags to tuples even when constructed from a
         # list, so callers that pass a list still get a hashable, immutable pair.

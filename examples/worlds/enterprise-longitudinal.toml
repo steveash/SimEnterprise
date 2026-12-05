@@ -1,0 +1,83 @@
+# A longitudinal enterprise world: Meridian Holdings over 11.5 months (2026-01-05 to 2026-12-18) with decision churn.
+# Facts are revised throughout (horizon_days 340, up to six versions each), some versions are retracted, people
+# transfer and leave, and distractor_density 1.5 raises the stale and never-true statements. The knowledge layer
+# carries every revision with its valid_from and valid_to, each person's team history (roster) and the density
+# (settings), so a set can ask for "the value in force on date X". Export with --with-access --with-knowledge.
+#
+#   enterprise-sim world create examples/worlds/enterprise-longitudinal.toml
+seed = 110
+worlds_root = "worlds"
+
+[company]
+name = "Meridian Holdings"
+vertical = "software"
+size = "enterprise"
+description = "A diversified software and services group with a retail arm."
+
+[simulation]
+period_start = 2026-01-05
+period_end = 2026-12-18
+
+[model]
+backend = "anthropic_api"
+name = "claude-haiku-4-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "engineering"
+[[departments]]
+archetype = "data_engineering"
+[[departments]]
+archetype = "data_analytics"
+[[departments]]
+archetype = "security"
+[[departments]]
+archetype = "finance"
+[[departments]]
+archetype = "people_ops"
+[[departments]]
+archetype = "support"
+[[departments]]
+archetype = "sales"
+[[departments]]
+archetype = "marketing"
+[[departments]]
+archetype = "legal"
+[[departments]]
+archetype = "retail"
+
+[org]
+squads_per_team = "1..3"
+turnover_rate = 0.15
+transfer_rate = 0.2
+
+[facts]
+per_project = 8
+change_rate = 0.9
+max_versions = 6
+horizon_days = 340
+retraction_rate = 0.1
+distractor_density = 1.5
+stale_rate = 0.15
+conflict_rate = 0.05
+cross_team = 1.0
+cross_team_stale_boost = 2.5
+
+[messiness]
+typo_rate = 0.008
+alias_rate = 0.2
+date_format_mix = 0.25
+duplicate_rate = 0.05
+filler_rate = 0.1
+
+[data]
+scenarios = ["sales_pipeline", "support_ops"]
+scale_factor = 1.0
+iterations = 2
+
+[caveats]
+count = 10
+distractors = 2
+
+[access]
+restricted_projects = 3
