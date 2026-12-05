@@ -214,7 +214,9 @@ def build_repositories(
         # CHANGELOG.md: every change, dated
         changes: list[tuple[datetime, str, FactRecord, int]] = []
         for record in records.values():
-            for older, newer in zip(record.versions, record.versions[1:], strict=False):
+            for newer in record.versions[1:]:
+                # changed from the version believed just before (facts.belief)
+                older = record.predecessor(newer) or record.versions[newer.number - 2]
                 changes.append(
                     (
                         newer.valid_from,

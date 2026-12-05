@@ -21,6 +21,8 @@ import csv
 import io
 from typing import TYPE_CHECKING, Any
 
+from enterprise_sim.facts import belief
+
 if TYPE_CHECKING:
     from enterprise_sim.worlds.knowledge import _Export
 
@@ -57,6 +59,10 @@ def statement_entries(
     for item in items.values():
         if item.get("retracted_at"):
             retracted_of.setdefault(str(item["fact"]), []).append(str(item["id"]))
+    by_fact: dict[str, list[dict[str, Any]]] = {}
+    for item in items.values():
+        by_fact.setdefault(str(item["fact"]), []).append(item)
+    chains = {fact: belief.from_props(fact_items) for fact, fact_items in by_fact.items()}
     # what a document states, per fact: from its asserts edge (stance and versions)
     states: dict[str, list[tuple[str, str]]] = {}  # artifact id -> [(item, kind)]
     for e in ex.edges:
@@ -73,8 +79,15 @@ def statement_entries(
                 found.append((stated_item, "stale"))
             elif stance == "retraction":
                 found.append((stated_item, "retraction"))
-            if stance == "update" and int(stated) > 1:
-                found.append((_item_id(fact, int(stated) - 1), "update_old"))
+            # the old value an update names: the version its change replaced (after a
+            # retraction, the restored one; facts.belief), never the previous number;
+            # a later-retracted change's announcement names its old value too
+            if stance == "update":
+                chain = chains.get(str(fact), [])
+                this = next((v for v in chain if v.number == int(stated)), None)
+                replaced = None if this is None else belief.predecessor(chain, this)
+                if replaced is not None:
+                    found.append((_item_id(fact, replaced.number), "update_old"))
         if stance == "retraction":  # "was never X": the retracted version is named too
             found += [(i, "retraction") for i in retracted_of.get(str(fact), [])]
         if aid in copies:

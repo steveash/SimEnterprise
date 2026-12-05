@@ -7,8 +7,12 @@ committable bundle that loads offline and is pinned by digest.
   ``{"kind": "doc", "key": "doc:<export path>", "text"}``, for every data file under
   ``artifacts/`` or ``organization/``. Also one line per stated fact version,
   ``{"kind": "fact", "key": "fact:<fact id>@v<n>", "text", "cites", "scope",
-  "valid_from", "replaces"}``, where ``cites`` lists the documents whose gold
-  ``asserts`` edge states that version.
+  "valid_from", "replaces", "retracted_at"}``, where ``cites`` lists the documents
+  whose gold ``asserts`` edge states that version. ``replaces`` names the version the
+  change replaced, which after a retraction is the restored one, not the previous
+  number; a version found to be an error carries ``retracted_at``. The version
+  believed at a time is the latest started one not retracted by then
+  (:mod:`enterprise_sim.facts.belief`).
 * ``queries.jsonl``: queries in the suite's ``Query`` shape, judged mechanically from
   the gold ``asserts`` edges with the suite's rubric:
   * grade **2**: a key whose text states the requested value. That is the fact
@@ -35,10 +39,12 @@ import argparse
 import hashlib
 import json
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from enterprise_sim.facts import belief
 
 __all__ = ["add_retrieval_fixture_parser", "build_fixture"]
 
@@ -70,7 +76,7 @@ def _midpoint(start: str, end: str) -> str:
 
 def _belief_segments(
     history: list[dict[str, Any]],
-) -> list[tuple[str, str | None, dict[str, Any]]]:
+) -> list[tuple[str, str | None, Mapping[str, Any]]]:
     """``(start, end, version)`` spans over which each version is the one believed.
 
     A version is believed from its ``valid_from`` until a later one starts or it is
@@ -78,21 +84,17 @@ def _belief_segments(
     believed again (the ledger's ``version_at``). The last span is open (``None``).
     """
     stamps = sorted(
-        {datetime.fromisoformat(str(v["valid_from"])) for v in history}
-        | {datetime.fromisoformat(str(v["retracted_at"])) for v in history if v.get("retracted_at")}
+        {belief.parse_time(v["valid_from"]) for v in history}
+        | {belief.parse_time(v["retracted_at"]) for v in history if v.get("retracted_at")}
     )
 
-    def believed(at: datetime) -> dict[str, Any] | None:
-        current = None
-        for v in history:
-            retracted = v.get("retracted_at")
-            if datetime.fromisoformat(str(v["valid_from"])) <= at and not (
-                retracted and datetime.fromisoformat(str(retracted)) <= at
-            ):
-                current = v
-        return current
+    chain = belief.from_props(history)
 
-    spans: list[tuple[str, str | None, dict[str, Any]]] = []
+    def believed(at: datetime) -> Mapping[str, Any] | None:
+        held = belief.believed_at(chain, at)
+        return None if held is None else held.props
+
+    spans: list[tuple[str, str | None, Mapping[str, Any]]] = []
     for index, start in enumerate(stamps):
         version = believed(start)
         if version is None:
@@ -189,7 +191,8 @@ def build_fixture(export_dir: Path) -> dict[str, bytes]:
                 stated.setdefault(int(number), set()).add(key)
             else:
                 about.add(key)
-        previous: str | None = None
+        held = belief.from_props(history)
+        by_number = {v.number: v for v in held}
         for version in history:
             key = f"fact:{fact_id}@v{version['version']}"
             record: dict[str, Any] = {
@@ -200,10 +203,15 @@ def build_fixture(export_dir: Path) -> dict[str, bytes]:
                 "scope": {"project": str(fact["props"].get("subject"))},
                 "valid_from": _stamp(str(version["valid_from"])),
             }
-            if previous is not None:
-                record["replaces"] = previous
+            # what this version's change replaced: the version believed just before it
+            # (after a retraction, the restored one); a retracted version says when it
+            # was found to be an error, so following the chain gives the believed value
+            replaced = belief.predecessor(held, by_number[int(version["version"])])
+            if replaced is not None:
+                record["replaces"] = f"fact:{fact_id}@v{replaced.number}"
+            if version.get("retracted_at"):
+                record["retracted_at"] = _stamp(str(version["retracted_at"]))
             facts.append(record)
-            previous = key
         live = [v for v in history if not v.get("retracted_at")]
         if not live:
             continue
@@ -229,9 +237,9 @@ def build_fixture(export_dir: Path) -> dict[str, bytes]:
         # one as-of query per earlier version a reader believed, at the middle of the
         # first span it was believed (a retracted version is never served)
         asked: set[int] = set()
-        for start, end, version in _belief_segments(history):
-            n = int(version["version"])
-            if end is None or version.get("retracted_at") or n in asked:
+        for start, end, span in _belief_segments(history):
+            n = int(span["version"])
+            if end is None or span.get("retracted_at") or n in asked:
                 continue
             asked.add(n)
             queries.append(

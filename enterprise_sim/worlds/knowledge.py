@@ -41,6 +41,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from enterprise_sim.facts import belief
+
 __all__ = [
     "FORMAT",
     "KNOWLEDGE_FILE",
@@ -260,14 +262,20 @@ def _costly_facts(
     """Up to two more facts for a concurrent day: the needing project's own items in force at
     the window's end whose value an exported table holds (a costly path for the publisher)."""
     end = str(props["window_end"])
+    by_fact: dict[str, list[dict[str, Any]]] = {}
+    for item in items.values():
+        by_fact.setdefault(str(item["fact"]), []).append(item)
+    # in force at the window's end: the version believed then (never a retracted one)
+    in_force: set[str] = set()
+    for fact_items in by_fact.values():
+        held = belief.believed_at(belief.from_props(fact_items), belief.parse_time(end))
+        if held is not None:
+            in_force.add(str(held.props["id"]))
     out: list[dict[str, Any]] = []
     for item in sorted(items.values(), key=lambda i: i["id"]):
         if item["subject"]["id"] != project or item["fact"] == found:
             continue
-        if not (
-            str(item["valid_from"]) <= end
-            and (item["valid_to"] is None or end < str(item["valid_to"]))
-        ):
+        if item["id"] not in in_force:
             continue
         token = str(item["canonical"])
         paths = sorted(t for t in tables if _table_holds(ex, t, str(item["value"]), end))
@@ -472,8 +480,19 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                         else _item_id(fact_id, int(stated_n)),
                     }
                 )
-        for index, version in enumerate(history):
+        # the chain of real changes: a change replaces the version believed just
+        # before it, and a retracted version is replaced by nothing (facts.belief)
+        believed = belief.from_props(history)
+        by_number = {v.number: v for v in believed}
+        for version in history:
             number = int(version["version"])
+            # a retracted version is no change of the chain: it replaces nothing
+            replaced = (
+                None
+                if by_number[number].retracted_at is not None
+                else belief.predecessor(believed, by_number[number])
+            )
+            replacing = belief.successor(believed, by_number[number])
             people = dict(holders.get(number, {}))
             if owner is not None and owner not in people:
                 people[owner] = "owner"
@@ -500,12 +519,10 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                     "valid_to": version.get("valid_to"),
                     "retracted_at": version.get("retracted_at"),
                     "retracted_in": sorted(retracted_in.get(number, ())),
-                    "supersedes": _item_id(fact_id, int(history[index - 1]["version"]))
-                    if index
-                    else None,
-                    "superseded_by": _item_id(fact_id, int(history[index + 1]["version"]))
-                    if index + 1 < len(history)
-                    else None,
+                    "supersedes": None if replaced is None else _item_id(fact_id, replaced.number),
+                    "superseded_by": None
+                    if replacing is None
+                    else _item_id(fact_id, replacing.number),
                     "holders": [{"person": p, "as": people[p]} for p in sorted(people)],
                     "carriers": sorted(
                         carriers.get(number, ()), key=lambda c: (c["at"], c["path"])
@@ -514,11 +531,11 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
             )
             if access is not None:
                 items[-1]["reach"] = _reach(ex, str(items[-1]["canonical"]), access)
-            if index:
+            if replaced is not None:
                 supersessions.append(
                     {
                         "fact": fact_id,
-                        "old": _item_id(fact_id, int(history[index - 1]["version"])),
+                        "old": _item_id(fact_id, replaced.number),
                         "new": _item_id(fact_id, number),
                         "effective": version.get("valid_from"),
                         "announced_in": sorted(announced.get(number, ())),
@@ -663,8 +680,13 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
     for key in ("roster", "settings", "statements_complete"):
         if layer.get(key) != fresh.get(key):
             problems.append(f"the {key} is not the {key} of this export")
+    if layer.get("supersessions") != fresh.get("supersessions"):
+        problems.append("the supersessions are not the supersessions of this export")
     fresh_items = {i["id"]: i for i in fresh["items"]}
     for item_id, item in items.items():
+        for link in ("supersedes", "superseded_by"):
+            if item.get(link) != fresh_items.get(item_id, {}).get(link):
+                problems.append(f"{item_id}: its {link} is not this export's")
         if item.get("caveats") != fresh_items.get(item_id, {}).get("caveats"):
             problems.append(f"{item_id}: its caveats are not this export's")
         if item.get("statements") != fresh_items.get(item_id, {}).get("statements"):

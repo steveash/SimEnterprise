@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from enterprise_sim.exporters.text_export import export_path
+from enterprise_sim.facts import belief
 
 __all__ = [
     "MATERIALIZED_DOCS",
@@ -520,16 +521,10 @@ def slice_world(
         true = [v for v in history if datetime.fromisoformat(str(v["valid_from"])) <= cut_dt]
         if not true:
             continue
-        # the version believed at the cut: one retracted by then is not (the ledger's
-        # version_at); the history still lists every version started by the cut
-        believed = [
-            v
-            for v in true
-            if not (
-                v.get("retracted_at") and datetime.fromisoformat(str(v["retracted_at"])) <= cut_dt
-            )
-        ]
-        current = believed[-1] if believed else true[0]
+        # the version believed at the cut (facts.belief): one retracted by then is not;
+        # the history still lists every version started by the cut
+        held = belief.believed_at(belief.from_props(true), cut_dt)
+        current = dict(held.props) if held is not None else true[0]
         by_stance: dict[str, set[str]] = {}
         for edge in asserts.get(fact["id"], []):
             by_stance.setdefault(str(edge["props"]["stance"]), set()).add(paths[edge["src"]])

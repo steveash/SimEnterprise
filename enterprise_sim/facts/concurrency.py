@@ -76,6 +76,8 @@ def plan_concurrency(
                 if record.attribute.name not in attributes:
                     continue
                 for v in record.versions[1:]:
+                    if v.retracted_at is not None or record.predecessor(v) is None:
+                        continue  # a change found to be an error is no day's finding
                     moment = v.valid_from
                     if start + _GAP < moment and moment + timedelta(days=1) < end:
                         candidates.append((needer, owner, fact_id, v.number))
