@@ -77,7 +77,7 @@ An **item**:
 | `statement` | one plain sentence: "The `label` of `subject` is `value`." |
 | `valid_from`, `valid_to` | valid time (`valid_to` is null for the last version) |
 | `retracted_at`, `retracted_in` | when the version was found to be an error, and the documents saying so |
-| `supersedes`, `superseded_by` | the item before and after it in the chain (null at either end) |
+| `supersedes`, `superseded_by` | the item its change replaced and the change that replaced it (null at either end). A change replaces the version believed just before it, so after a retraction it replaces the restored version: v1, v2 retracted, v3 gives v3 `supersedes` v1 and v1 `superseded_by` v3. A retracted version is `superseded_by` nothing (its retraction ended it), though it still `supersedes` the version it claimed to replace. See `enterprise_sim/facts/belief.py` |
 | `statements` | `[{path, at, kind}]`: every exported data file that states this version's value, by provenance (how it was written, never by matching text), sorted by time. Kinds: `carrier`, `stale`, `update_old` (the next version's update states this one as old), `retraction`, `near_copy`, `registry_row` (the project's registry), `trail_row` (a document's statement in its project's trail). `at` is a full time `YYYY-MM-DDTHH:MM:SS`: a document's `created_at` (in whole seconds), or a table row's own timestamp cell (`valid_from`, `logged_at`). A file holding the value with no statement is a coincidence: the scripted data tables never read the fact ledger, and a document's own date or a never-true statement is no statement of an item |
 | `holders` | `[{person, as}]`: `announcer` (wrote a document announcing it), `author` (wrote a document stating it), `owner` (owns the initiative the project is under). A person is listed once, with the strongest role in that order. |
 | `carriers` | `[{path, stance, at, verbatim, readers?}]`: every document (other than a near-copy) stating the item as true; `verbatim` says whether its exported text holds the item's `value` byte for byte (a planted typo or a live model's paraphrase can drop it, and then `verbatim` is false); `readers`, only on a restricted document, is its reader list (person ids) from `docs/ACCESS.md`'s one function (controller-only) |
@@ -177,7 +177,7 @@ entry is one correction of one item:
 | Key | Content |
 |---|---|
 | `item`, `fact`, `value` | the corrected item, its fact and its (old) value |
-| `kind` | `retraction` (the version was found to be an error: `retracted_at`, `retracted_in`) or `supersession` (a later version replaced it) |
+| `kind` | `retraction` (the version was found to be an error: `retracted_at`, `retracted_in`; corrected to the version believed again then) or `supersession` (a later change replaced it, per `superseded_by`) |
 | `corrected_at`, `corrected_in` | when: the retraction time, or the next item's `valid_from`; where: the retracting documents, or the documents announcing the change |
 | `corrected_to` | the item the consumer should use instead: the version in force at a retraction, or the superseding item |
 | `used_by` | `[{document, at, stance, authors}]`: every verbatim carrier of the old value dated before the correction (by day), with its authors (person ids) |

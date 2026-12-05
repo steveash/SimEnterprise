@@ -6,9 +6,11 @@ where it was corrected, and every use of the old value before that: the document
 stated it while it stood, with their authors and times. Two kinds:
 
 * ``retraction``: the version was found to be an error (``retracted_at``,
-  ``retracted_in``); it is corrected to the version true at that time;
-* ``supersession``: a later version replaced it (the next item's ``valid_from``, and
-  the documents announcing the change).
+  ``retracted_in``); it is corrected to the version believed again then (the
+  restored earlier one, :mod:`enterprise_sim.facts.belief`);
+* ``supersession``: a later change replaced it (``superseded_by``'s ``valid_from``,
+  and the documents announcing the change). After a retraction the change replaces
+  the restored version, never the retracted one.
 
 Read from the layer's own items and the export's ``authored`` edges only, so it needs no
 world change. :func:`correction_entries` is the one function the layer and its check
@@ -26,41 +28,19 @@ __all__ = ["correction_entries"]
 
 
 def _true_at(items: dict[str, dict[str, Any]], item: dict[str, Any], at: str) -> str | None:
-    """The version of ``item``'s fact in force at ``at`` that a retraction corrects to.
+    """The version of ``item``'s fact a retraction at ``at`` corrects to.
 
-    Excluded are the retracted item itself and every version already retracted by ``at``.
-    A version whose interval holds ``at`` is the answer; two or more refuse: the layer
-    never picks one silently (the import check holds the same rule). When none holds
-    it, the retracted item was the one in force, and the answer is the version believed
-    again once it is retracted: the latest earlier one (the ledger's ``version_at``).
-    None of either gives ``None``.
+    The version believed at ``at`` (:func:`enterprise_sim.facts.belief.believed_at`):
+    the latest started one not retracted by then, which after a retraction is the
+    restored earlier version. ``None`` when no version is believed then.
     """
-    from enterprise_sim.worlds.knowledge import KnowledgeError
+    from enterprise_sim.facts import belief
 
-    found = []
-    restored: list[tuple[str, str]] = []  # (valid_from, id) of versions started by ``at``
-    for other in items.values():
-        if other["fact"] != item["fact"] or other["id"] == item["id"]:
-            continue
-        retracted = other.get("retracted_at")
-        if retracted and str(retracted) <= at:
-            continue
-        start = str(other.get("valid_from") or "")
-        end = other.get("valid_to")
-        if start <= at and (end is None or at < str(end)):
-            found.append(str(other["id"]))
-        if start and start <= at:
-            restored.append((start, str(other["id"])))
-    if len(found) > 1:
-        raise KnowledgeError(f"{item['id']}: {len(found)} versions in force at {at}: {found}")
-    if found:
-        return found[0]
-    if not restored:
+    same = [o for o in items.values() if o["fact"] == item["fact"]]
+    held = belief.believed_at(belief.from_props(same), belief.parse_time(at))
+    if held is None or held.props["id"] == item["id"]:
         return None
-    restored.sort()
-    if len(restored) > 1 and restored[-1][0] == restored[-2][0]:
-        raise KnowledgeError(f"{item['id']}: two versions start at {restored[-1][0]}")
-    return restored[-1][1]
+    return str(held.props["id"])
 
 
 def correction_entries(

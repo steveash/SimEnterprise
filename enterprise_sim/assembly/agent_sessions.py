@@ -124,7 +124,8 @@ def build_sessions(
             if record.attribute.name not in _CONFIG_KEYS:
                 continue
             for version in record.versions[1:]:
-                changes.setdefault(version.valid_from.date(), (record, version.number))
+                if version.retracted_at is None:  # an error is no change a session makes
+                    changes.setdefault(version.valid_from.date(), (record, version.number))
         # the first commit of each change day makes the change; other commits are chores
         first_of_day: dict[Any, Any] = {}
         for event in commits:
@@ -138,6 +139,14 @@ def build_sessions(
             change = changes.get(event.timestamp.date()) if event.id in makers else None
             produced.append(_session(world, event, project_id, name, base, records, change))
     return produced
+
+
+def _change(record: FactRecord, number: int) -> tuple[str, str]:
+    """The old and new value of version ``number``'s change (facts.belief: the old one
+    is the version believed just before it, never a retracted one)."""
+    version = record.versions[number - 1]
+    before = record.predecessor(version) or record.versions[number - 2]
+    return before.value, version.value
 
 
 def _session(
@@ -168,7 +177,7 @@ def _session(
 
     if changed is not None:
         target, number = changed
-        old, new = target.versions[number - 2].value, target.versions[number - 1].value
+        old, new = _change(target, number)
         task = f"Switch the {target.attribute.label} of {name} from {old} to {new}."
     else:
         pick = int(digest[10:18], 16)
@@ -208,7 +217,7 @@ def _session(
     if changed is not None:
         target, number = changed
         section, key = _CONFIG_KEYS[target.attribute.name]
-        old, new = target.versions[number - 2].value, target.versions[number - 1].value
+        old, new = _change(target, number)
         say(
             "assistant",
             "tool_use",

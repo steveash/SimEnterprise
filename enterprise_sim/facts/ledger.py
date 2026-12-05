@@ -40,6 +40,7 @@ from enterprise_sim.core.config.diversity import FactsConfig
 from enterprise_sim.core.config.seed import SeedContext
 from enterprise_sim.core.events import Event
 from enterprise_sim.core.world import Edge, Node, World
+from enterprise_sim.facts import belief
 from enterprise_sim.facts.catalog import Attribute, Context, attributes_for, value_token
 from enterprise_sim.facts.engagement import ENGAGEMENT_CODE
 from enterprise_sim.world_builders.walls import staff_of, walled_pairs, walled_projects
@@ -105,13 +106,11 @@ class FactRecord:
 
     def version_at(self, at: datetime) -> Version:
         """The version believed at ``at`` (a retracted one only until its retraction)."""
-        current = self.versions[0]
-        for version in self.versions:
-            if version.valid_from <= at and not (
-                version.retracted_at is not None and version.retracted_at <= at
-            ):
-                current = version
-        return current
+        return belief.believed_at(self.versions, at) or self.versions[0]
+
+    def predecessor(self, version: Version) -> Version | None:
+        """The version ``version``'s change replaced (:func:`belief.predecessor`)."""
+        return belief.predecessor(self.versions, version)
 
     def unannounced_retraction(self, at: datetime) -> Version | None:
         """A version retracted by ``at`` whose correction no document has stated yet."""
@@ -566,13 +565,15 @@ def _assert(
         return made("retraction", true.value, text, true.number)
     if not cited and true.number > 1 and true.number not in record.announced:
         record.announced.add(true.number)
-        old = record.versions[true.number - 2].value
+        # "changed from" the version believed just before, never a retracted one
+        before = record.predecessor(true)
+        old = (before or record.versions[true.number - 2]).value
         text = attr.state(attr.update, subject=subject, value=true.value, old=old)
         return made("update", true.value, text, true.number)
     # a planted concurrent event (facts.concurrency) states what its moment calls for:
     # the value true then ("current"), or the one before a change it has not heard of
     if force == "stale" and true.number > 1:
-        old_version = record.versions[true.number - 2]
+        old_version = record.predecessor(true) or record.versions[true.number - 2]
         text = attr.state(template, subject=subject, value=old_version.value)
         return made("stale", old_version.value, text, old_version.number)
     if force == "current":
@@ -587,7 +588,9 @@ def _assert(
         cfg.stale_rate * (cfg.cross_team_stale_boost if cited else 1.0) * cfg.distractor_density
     )
     if true.number > 1 and roll < min(1.0, stale_p):
-        old_version = rng.choice(record.versions[: true.number - 1])
+        # a stale value is one that was true and superseded: never a retracted error
+        earlier = record.versions[: true.number - 1]
+        old_version = rng.choice([v for v in earlier if v.retracted_at is None] or earlier)
         text = attr.state(template, subject=subject, value=old_version.value)
         return made("stale", old_version.value, text, old_version.number)
     roll = rng.random()
@@ -662,7 +665,6 @@ def ledger_graph(world: World, ledger: Ledger) -> None:
                 first,
             )
         )
-        previous: str | None = None
         for version in record.versions:
             vid = record.version_id(version.number)
             world.add_node(
@@ -693,7 +695,11 @@ def ledger_graph(world: World, ledger: Ledger) -> None:
                     version.valid_from,
                 )
             )
-            if previous is not None:
+            # a change replaces the version believed just before it (after a
+            # retraction, the restored one), never by number alone
+            replaced = record.predecessor(version)
+            if replaced is not None:
+                previous = record.version_id(replaced.number)
                 world.add_edge(
                     Edge(
                         f"edge:{E_SUPERSEDES}:{vid}->{previous}",
@@ -703,7 +709,6 @@ def ledger_graph(world: World, ledger: Ledger) -> None:
                         version.valid_from,
                     )
                 )
-            previous = vid
     for project, deps in sorted(ledger.depends_on.items()):
         node = world.get_node(project)
         at = node.created_at if node is not None else datetime.min

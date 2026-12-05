@@ -89,12 +89,14 @@ def fact_drafts(world: World) -> Iterator[_Draft]:
                 expected_label=first[2],
                 difficulty="hard",
             )
+            # a change found to be an error and retracted is no change (facts.belief)
+            changes = [r for r in rows[1:] if not _retracted(world, r[1])]
             yield _Draft(
                 reasoning_type="temporal",
                 qtype="count",
                 question=f"How many times did the {label} of {subject} change?",
-                expected_ids=tuple(r[1] for r in rows[1:]),
-                expected_label=str(len(rows) - 1),
+                expected_ids=tuple(r[1] for r in changes),
+                expected_label=str(len(changes)),
                 difficulty="medium",
             )
         by_stance: dict[str, set[str]] = {}

@@ -1,8 +1,9 @@
 """The corrections layer refuses where it would otherwise pick a result silently.
 
-The import check holds the same rules: a retraction with two versions in force, a used
-document with no artifact or with several, and supersession notices that are duplicated
-or name another version.
+The import check holds the same rules: a used document with no artifact or with
+several, and supersession notices that are duplicated or name another version. The
+version a retraction corrects to is the one believed then (facts.belief), never a
+choice.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ def _item(n: int, value: str, start: str, end: str | None, **extra: Any) -> dict
     return {
         "id": f"fact:p:budget@v{n}",
         "fact": "fact:p:budget",
+        "version": n,
         "value": value,
         "valid_from": start,
         "valid_to": end,
@@ -72,7 +74,8 @@ def test_a_retracted_current_version_corrects_to_the_one_before_it() -> None:
     assert entry["corrected_in"] == ["artifacts/b.md"]
 
 
-def test_a_retraction_with_two_versions_in_force_is_refused() -> None:
+def test_a_retraction_corrects_to_the_latest_version_believed_then() -> None:
+    # v2 and v3 both started before v1's retraction: v3 is the one believed then
     items = {
         "fact:p:budget@v1": _item(
             1,
@@ -85,8 +88,9 @@ def test_a_retraction_with_two_versions_in_force_is_refused() -> None:
         "fact:p:budget@v2": _item(2, "$90k", "2026-01-15T00:00:00", None),
         "fact:p:budget@v3": _item(3, "$80k", "2026-01-16T00:00:00", None),
     }
-    with pytest.raises(KnowledgeError, match="2 versions in force"):
-        correction_entries(_export({"artifacts/a.md": ["artifact:a"]}), items, [])
+    entries = correction_entries(_export({"artifacts/a.md": ["artifact:a"]}), items, [])
+    (entry,) = [e for e in entries if e["item"] == "fact:p:budget@v1"]
+    assert entry["corrected_to"] == "fact:p:budget@v3"
 
 
 def test_a_retracted_version_is_never_the_correction() -> None:

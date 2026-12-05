@@ -213,6 +213,8 @@ def plan_caveats(
         if record.attribute.name not in RULES or fact_id in avoid:
             continue
         for v in record.versions:
+            if not _plainly_held(record.versions, v.number):
+                continue
             first = max(v.valid_from, start) + _LEAD
             last = min(v.valid_to or end, end) - _TAIL
             if first < last:
@@ -238,6 +240,18 @@ def plan_caveats(
                     used.add(fact_id)
                     break
     return planted
+
+
+def _plainly_held(versions: list[Any], number: int) -> bool:
+    """Whether version ``number`` is believed exactly over ``[valid_from, valid_to)``.
+
+    Not for a retracted version (believed only until its retraction) nor for one whose
+    next version is retracted (believed again after that retraction): a caveat's scope
+    is its base version's interval, so its base must hold over exactly that interval.
+    """
+    if versions[number - 1].retracted_at is not None:
+        return False
+    return number >= len(versions) or versions[number].retracted_at is None
 
 
 def _plant(
