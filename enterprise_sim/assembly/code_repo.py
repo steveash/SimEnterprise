@@ -48,7 +48,20 @@ def _slug(text: str) -> str:
     return "".join(ch if ch.isalnum() else "-" for ch in text.lower()).strip("-")
 
 
-def _asserts(artifact_id: str, record: FactRecord, stance: str, number: int, at: datetime) -> Edge:
+def _asserts(
+    artifact_id: str,
+    record: FactRecord,
+    stance: str,
+    number: int,
+    at: datetime,
+    *,
+    truth_at: datetime | None = None,
+) -> Edge:
+    """``artifact_id`` states version ``number``; the truth is what is believed at ``truth_at``.
+
+    The true version is :meth:`FactRecord.version_at`, never the last version: a
+    retracted version is not the truth once its retraction is known.
+    """
     version = record.versions[number - 1]
     return Edge(
         f"edge:asserts:{artifact_id}->{record.id}@v{number}",
@@ -59,7 +72,7 @@ def _asserts(artifact_id: str, record: FactRecord, stance: str, number: int, at:
         props={
             "stance": stance,
             "value": version.value,
-            "true_version": record.versions[-1].number,
+            "true_version": record.version_at(truth_at or at).number,
             "stated_version": number,
             "cited": False,
         },
@@ -148,7 +161,7 @@ def build_repositories(
             record = records.get(attr)
             if record is None:
                 continue
-            current = record.versions[-1]
+            current = record.version_at(end)
             sections.setdefault(section, []).append(f"{key} = {json.dumps(current.value)}")
             config_asserts.append(
                 _asserts(f"{prefix}:config", record, "current", current.number, end)
@@ -179,7 +192,7 @@ def build_repositories(
         ):
             record = records.get(attr)
             if record is not None:
-                current = record.versions[-1]
+                current = record.version_at(end)
                 readme.append(sentence.format(value=current.value))
                 readme_asserts.append(
                     _asserts(f"{prefix}:readme", record, "current", current.number, end)
@@ -234,10 +247,8 @@ def build_repositories(
         # src/storage.py: a stale header comment when the datastore changed
         store = records.get("datastore")
         if store is not None:
-            first, current = store.versions[0], store.versions[-1]
-            stance, number = (
-                ("stale", 1) if len(store.versions) > 1 else ("current", current.number)
-            )
+            first, current = store.versions[0], store.version_at(end)
+            stance = "current" if current.number == first.number else "stale"
             storage_id = f"{prefix}:storage"
             code = [
                 f'"""Storage client for {name}.',
@@ -260,7 +271,11 @@ def build_repositories(
                     at=first.valid_from,
                     project=project_id,
                     authors=authors,
-                    asserts=[_asserts(storage_id, store, stance, number, first.valid_from)],
+                    asserts=[
+                        _asserts(
+                            storage_id, store, stance, first.number, first.valid_from, truth_at=end
+                        )
+                    ],
                 )
             )
 

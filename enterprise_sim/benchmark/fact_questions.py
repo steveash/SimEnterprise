@@ -34,6 +34,11 @@ def _subject(world: World, fact_id: str) -> str:
     return str(subject.props.get("name", subject.id))
 
 
+def _retracted(world: World, version_id: str) -> bool:
+    node = world.get_node(version_id)
+    return node is not None and bool(node.props.get("retracted_at"))
+
+
 def fact_drafts(world: World) -> Iterator[_Draft]:
     """Every ledger question for ``world``, in fact-id order."""
     from enterprise_sim.benchmark.generate import _Draft
@@ -58,7 +63,10 @@ def fact_drafts(world: World) -> Iterator[_Draft]:
             continue
         label = str(fact.props.get("label", fact.props.get("attribute", "")))
         subject = _subject(world, fact.id)
-        latest = rows[-1]
+        # the value believed at the window's end: a retracted version is not current
+        # (a retraction is recorded only inside the window, so any one counts here)
+        believed = [r for r in rows if not _retracted(world, r[1])]
+        latest = believed[-1] if believed else rows[0]
         yield _Draft(
             reasoning_type="temporal",
             qtype="current",
