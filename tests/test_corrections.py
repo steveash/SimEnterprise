@@ -69,17 +69,19 @@ def test_each_correction_names_every_earlier_use_of_the_old_value(export: Path) 
             assert e["corrected_at"] == item["retracted_at"]
             assert e["corrected_in"] == sorted(item["retracted_in"])
             at = e["corrected_at"]
-            candidates = [  # the same fact in force then: never the item, never one retracted
-                o["id"]
+            # the version believed again once the item is retracted: the latest one
+            # started by then, never the item, never one retracted (ledger version_at)
+            believed = [
+                o
                 for o in items.values()
                 if o["fact"] == item["fact"]
                 and o["id"] != item["id"]
                 and not (o.get("retracted_at") and o["retracted_at"] <= at)
                 and o["valid_from"] <= at
-                and (o["valid_to"] is None or at < o["valid_to"])
             ]
-            assert len(candidates) <= 1
-            assert e["corrected_to"] == (candidates[0] if candidates else None)
+            assert believed, "a retraction always restores an earlier version"
+            assert e["corrected_to"] == max(believed, key=lambda o: o["valid_from"])["id"]
+            assert e["corrected_in"], "the corpus states every used retraction"
 
 
 def test_no_used_correction_is_missed(export: Path) -> None:
@@ -127,3 +129,20 @@ def test_users_are_the_authors_of_the_documents_that_used_it(export: Path) -> No
         for u in e["used_by"]:
             aid = by_path[source[u["document"]]]
             assert u["authors"] == sorted(authors.get(aid, []))
+
+
+def test_a_retraction_document_is_listed_on_the_version_it_retracts(export: Path) -> None:
+    """ "It was never B; it is A" retracts B: it is B's retracted_in, never A's."""
+    layer = _layer(export)
+    retracted = [i for i in layer["items"] if i.get("retracted_in")]
+    assert retracted, "the fixture must state some retraction"
+    for item in layer["items"]:
+        if not item.get("retracted_at"):
+            assert not item.get("retracted_in"), item["id"]
+            continue
+        for path in item.get("retracted_in") or ():
+            text = (export / path).read_text(encoding="utf-8")
+            assert f"was never {item['value']}" in text, (item["id"], path)
+        kinds = {s["kind"] for s in item.get("statements") or ()}
+        if item.get("retracted_in"):
+            assert "retraction" in kinds, item["id"]

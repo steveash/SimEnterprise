@@ -29,12 +29,16 @@ def _true_at(items: dict[str, dict[str, Any]], item: dict[str, Any], at: str) ->
     """The version of ``item``'s fact in force at ``at`` that a retraction corrects to.
 
     Excluded are the retracted item itself and every version already retracted by ``at``.
-    No candidate gives ``None``, one gives it, and two or more refuse: the layer never
-    picks one silently (the import check holds the same rule).
+    A version whose interval holds ``at`` is the answer; two or more refuse: the layer
+    never picks one silently (the import check holds the same rule). When none holds
+    it, the retracted item was the one in force, and the answer is the version believed
+    again once it is retracted: the latest earlier one (the ledger's ``version_at``).
+    None of either gives ``None``.
     """
     from enterprise_sim.worlds.knowledge import KnowledgeError
 
     found = []
+    restored: list[tuple[str, str]] = []  # (valid_from, id) of versions started by ``at``
     for other in items.values():
         if other["fact"] != item["fact"] or other["id"] == item["id"]:
             continue
@@ -45,9 +49,18 @@ def _true_at(items: dict[str, dict[str, Any]], item: dict[str, Any], at: str) ->
         end = other.get("valid_to")
         if start <= at and (end is None or at < str(end)):
             found.append(str(other["id"]))
+        if start and start <= at:
+            restored.append((start, str(other["id"])))
     if len(found) > 1:
         raise KnowledgeError(f"{item['id']}: {len(found)} versions in force at {at}: {found}")
-    return found[0] if found else None
+    if found:
+        return found[0]
+    if not restored:
+        return None
+    restored.sort()
+    if len(restored) > 1 and restored[-1][0] == restored[-2][0]:
+        raise KnowledgeError(f"{item['id']}: two versions start at {restored[-1][0]}")
+    return restored[-1][1]
 
 
 def correction_entries(

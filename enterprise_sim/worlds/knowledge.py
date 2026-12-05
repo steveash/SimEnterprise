@@ -403,6 +403,10 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         announced: dict[int, list[str]] = {}
         retracted_in: dict[int, list[str]] = {}
         value_of = {int(v["version"]): str(v["value"]) for v in history}
+        # A retraction document ("it was never B; it is A") states A, the restored
+        # version, as its true_version; the version it retracts is the fact's one
+        # retracted version (the ledger retracts at most one per fact).
+        retracted_numbers = [int(v["version"]) for v in history if v.get("retracted_at")]
         for edge in sorted(statements.get(fact_id, ()), key=lambda e: str(e["id"])):
             path = ex.path_of(edge["src"])
             if path is None:
@@ -432,8 +436,13 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                     announced.setdefault(number, []).append(path)
             elif stance in _TRUE or (stance == "retraction" and is_copy):
                 continue  # a near-copy's restatement: listed as a near_duplicate only
-            elif stance == "retraction" and sp.get("true_version") is not None:
-                retracted_in.setdefault(int(sp["true_version"]), []).append(path)
+            elif stance == "retraction":
+                if len(retracted_numbers) != 1:
+                    raise KnowledgeError(
+                        f"{path}: retracts {fact_id}, which has "
+                        f"{len(retracted_numbers)} retracted versions"
+                    )
+                retracted_in.setdefault(retracted_numbers[0], []).append(path)
             elif stance in _MISLEADING:
                 true_n = sp.get("true_version")
                 stated_n = sp.get("stated_version")

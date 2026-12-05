@@ -53,6 +53,25 @@ def test_a_clean_retraction_corrects_to_the_one_version_in_force() -> None:
     assert entry["corrected_to"] == "fact:p:budget@v2" and entry["users"] == ["person:ada"]
 
 
+def test_a_retracted_current_version_corrects_to_the_one_before_it() -> None:
+    # v2 is in force when it is retracted; v1's interval ended when v2 began
+    items = {
+        "fact:p:budget@v1": _item(1, "$100k", "2026-01-01T00:00:00", "2026-01-15T00:00:00"),
+        "fact:p:budget@v2": _item(
+            2,
+            "$90k",
+            "2026-01-15T00:00:00",
+            None,
+            retracted_at="2026-01-20T00:00:00",
+            retracted_in=["artifacts/b.md"],
+        ),
+    }
+    entries = correction_entries(_export({"artifacts/a.md": ["artifact:a"]}), items, [])
+    (entry,) = [e for e in entries if e["item"] == "fact:p:budget@v2"]
+    assert entry["corrected_to"] == "fact:p:budget@v1"
+    assert entry["corrected_in"] == ["artifacts/b.md"]
+
+
 def test_a_retraction_with_two_versions_in_force_is_refused() -> None:
     items = {
         "fact:p:budget@v1": _item(
