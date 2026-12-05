@@ -193,3 +193,46 @@ def test_the_check_refuses_edited_statements(export: Path) -> None:
     layer = json.loads(json.dumps(_layer(export)))
     layer["statements_complete"] = False
     assert any("statements_complete" in p for p in check_layer(export, layer))
+
+
+@pytest.fixture(scope="module")
+def copied_export(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Many retractions and many near-copies, so some retraction document is copied."""
+    root = tmp_path_factory.mktemp("copies") / "a"
+    root.mkdir()
+    text = (_EXAMPLES / "ladder" / "ladder-s.toml").read_text(encoding="utf-8")
+    for section in ("data", "ladder"):
+        text = re.sub(rf"(?ms)^\[{section}\]\n(?:(?!^\[).)*", "", text)
+    text = re.sub(r"(?m)^worlds_root = .*$", "", text)
+    text = text.replace("change_rate = 0.3", "change_rate = 0.9\nretraction_rate = 1.0")
+    (root / "cfg.toml").write_text(text + "\n[messiness]\nduplicate_rate = 0.5\n", "utf-8")
+    assert main(["world", "create", str(root / "cfg.toml"), "--worlds-root", str(root / "w")]) == 0
+    (world,) = list((root / "w").iterdir())
+    out = tmp_path_factory.mktemp("out")
+    return export_world(world, out, with_knowledge=True).directory
+
+
+def test_a_near_copy_of_a_retraction_states_the_retracted_version(copied_export: Path) -> None:
+    """A copy of "it was never B; it is A" states B too: a reader of the copy learns B."""
+    export = copied_export
+    assert check_layer(export, _layer(export)) == []
+    edges = _jsonl(export / "kg" / "edges.jsonl")
+    paths = _paths(export)
+    items = {i["id"]: i for i in _layer(export)["items"]}
+    retracting = {
+        e["src"]: e["dst"]
+        for e in edges
+        if e["type"] == "asserts" and e["props"].get("stance") == "retraction"
+    }
+    checked = 0
+    for e in edges:
+        if e["type"] != "duplicate_of" or e["dst"] not in retracting or e["src"] not in paths:
+            continue
+        fact = retracting[e["dst"]]
+        (retracted,) = [i for i in items.values() if i["fact"] == fact and i["retracted_at"]]
+        copy = paths[e["src"]]
+        assert f"was never {retracted['value']}" in (export / copy).read_text(encoding="utf-8")
+        kinds = {s["kind"] for s in retracted["statements"] if s["path"] == copy}
+        assert kinds == {"near_copy"}, (retracted["id"], copy, kinds)
+        checked += 1
+    assert checked, "the fixture must copy some retraction document"

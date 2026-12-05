@@ -50,10 +50,13 @@ def statement_entries(
         out[item].add((path, at, kind))
 
     copies = {e["src"] for e in ex.edges if e["type"] == "duplicate_of"}
-    retracted_in: dict[str, list[str]] = {}
+    # the version a retraction names ("was never B"): its fact's retracted item. Taken
+    # from the fact, never from the document's path, so a near-copy of a retraction
+    # (its own path, in no item's retracted_in) states B too
+    retracted_of: dict[str, list[str]] = {}
     for item in items.values():
-        for path in item.get("retracted_in") or ():
-            retracted_in.setdefault(str(path), []).append(str(item["id"]))
+        if item.get("retracted_at"):
+            retracted_of.setdefault(str(item["fact"]), []).append(str(item["id"]))
     # what a document states, per fact: from its asserts edge (stance and versions)
     states: dict[str, list[tuple[str, str]]] = {}  # artifact id -> [(item, kind)]
     for e in ex.edges:
@@ -73,12 +76,7 @@ def statement_entries(
             if stance == "update" and int(stated) > 1:
                 found.append((_item_id(fact, int(stated) - 1), "update_old"))
         if stance == "retraction":  # "was never X": the retracted version is named too
-            path = ex.path_of(aid)
-            found += [
-                (i, "retraction")
-                for i in retracted_in.get(str(path), [])
-                if i.startswith(f"{fact}@")
-            ]
+            found += [(i, "retraction") for i in retracted_of.get(str(fact), [])]
         if aid in copies:
             found = [(i, "near_copy") for i, _ in found]
         states.setdefault(aid, []).extend(found)
