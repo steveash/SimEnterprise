@@ -239,6 +239,8 @@ def test_cache_hits_take_no_slot(tmp_path: Path) -> None:
         ('{"is_error": true, "result": "API Error: 500 overloaded"}', "", False),
         ('{"is_error": true, "session_id": "x-429", "total_cost_usd": 0.0429}', "", False),
         ("", "connection reset by peer", False),
+        ('{"is_error": true, "result": "You\'ve hit your limit · resets 5pm"}', "", True),
+        ('{"is_error": true, "api_error_status": 500, "result": "429 in a log line"}', "", False),
     ],
 )
 def test_a_cli_quota_refusal_is_a_rate_limit(stdout: str, stderr: str, limited: bool) -> None:

@@ -555,7 +555,7 @@ def _normalize_sdk_error(exc: Exception) -> LLMError:  # pragma: no cover - requ
 
 
 _CLI_RATE_LIMITED = re.compile(
-    r"\b429\b|rate[ _-]?limit|too many requests|usage limit", re.IGNORECASE
+    r"\b429\b|rate[ _-]?limit|too many requests|usage limit|hit your limit", re.IGNORECASE
 )
 
 
@@ -579,7 +579,11 @@ def _cli_failure(returncode: int, stdout: str, stderr: str) -> TransientLLMError
     message = f"claude CLI exited {returncode}: {detail}"
     # the envelope's own result when there is one; never its ids, costs or timings
     text = detail if isinstance(envelope, dict) else f"{detail} {stdout}"
-    if status == 429 or _CLI_RATE_LIMITED.search(text):
+    if status is not None:  # the API's own status decides when the envelope gives one
+        limited = status == 429
+    else:
+        limited = bool(_CLI_RATE_LIMITED.search(text))
+    if limited:
         return TransientLLMError(message, rate_limited=True)
     return TransientLLMError(message)
 
