@@ -22,7 +22,3 @@ dist/
 CLAUDE.md
 CLAUDE.local.md
 GEMINI.md
-
-# Gas Town local beads redirect (environment-specific)
-.beads/
-
