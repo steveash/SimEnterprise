@@ -227,3 +227,23 @@ def test_cache_hits_take_no_slot(tmp_path: Path) -> None:
     governor.stop_file.write_text("manual\n")
     client.generate_structured(_prompt(), {})  # a cache hit: no slot, no check
     assert backend.attempts == 1
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "limited"),
+    [
+        ('{"is_error": true, "api_error_status": 429, "result": "API Error"}', "", True),
+        ('{"is_error": true, "result": "API Error: 429 rate_limit_error"}', "", True),
+        ("", "Error: Claude AI usage limit reached", True),
+        ("", "HTTP 429 Too Many Requests", True),
+        ('{"is_error": true, "result": "API Error: 500 overloaded"}', "", False),
+        ('{"is_error": true, "session_id": "x-429", "total_cost_usd": 0.0429}', "", False),
+        ("", "connection reset by peer", False),
+    ],
+)
+def test_a_cli_quota_refusal_is_a_rate_limit(stdout: str, stderr: str, limited: bool) -> None:
+    from enterprise_sim.core.llm.backends import _cli_failure
+
+    error = _cli_failure(1, stdout, stderr)
+    assert isinstance(error, TransientLLMError)
+    assert error.rate_limited is limited

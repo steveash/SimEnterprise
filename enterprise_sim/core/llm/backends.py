@@ -445,11 +445,13 @@ class ClaudeCLIBackend:
         except OSError as exc:
             raise LLMError(f"claude CLI not runnable: {exc}") from exc
         if proc.returncode != 0:
-            raise TransientLLMError(f"claude CLI exited {proc.returncode}: {proc.stderr.strip()}")
+            raise _cli_failure(proc.returncode, proc.stdout, proc.stderr)
         try:
             envelope = json.loads(proc.stdout)
         except json.JSONDecodeError as exc:
             raise LLMError(f"claude CLI returned non-JSON: {exc}") from exc
+        if isinstance(envelope, dict) and envelope.get("is_error"):
+            raise _cli_failure(proc.returncode, proc.stdout, proc.stderr)
         # ``--output-format json`` wraps the assistant text under "result".
         return str(envelope.get("result", proc.stdout))
 
@@ -550,6 +552,36 @@ def _normalize_sdk_error(exc: Exception) -> LLMError:  # pragma: no cover - requ
     if retry_after is not None:
         return TransientLLMError(str(exc), retry_after=retry_after)
     return LLMError(str(exc))
+
+
+_CLI_RATE_LIMITED = re.compile(
+    r"\b429\b|rate[ _-]?limit|too many requests|usage limit", re.IGNORECASE
+)
+
+
+def _cli_failure(returncode: int, stdout: str, stderr: str) -> TransientLLMError:
+    """The error of a failed ``claude -p`` call, a quota refusal marked as one.
+
+    The CLI reports an API refusal in its JSON envelope (``api_error_status``, an
+    ``is_error`` result such as ``API Error: 429 ...``) or on stderr. A refusal is
+    ``rate_limited`` so the client uses its rate-limit schedule and the call governor
+    counts it; anything else stays an ordinary transient failure.
+    """
+    detail = stderr.strip()
+    status = None
+    try:
+        envelope = json.loads(stdout) if stdout.strip() else None
+    except json.JSONDecodeError:
+        envelope = None
+    if isinstance(envelope, dict):
+        status = envelope.get("api_error_status")
+        detail = " ".join(x for x in (str(envelope.get("result", "")), detail) if x)
+    message = f"claude CLI exited {returncode}: {detail}"
+    # the envelope's own result when there is one; never its ids, costs or timings
+    text = detail if isinstance(envelope, dict) else f"{detail} {stdout}"
+    if status == 429 or _CLI_RATE_LIMITED.search(text):
+        return TransientLLMError(message, rate_limited=True)
+    return TransientLLMError(message)
 
 
 def _retry_after_from(exc: Exception) -> float | None:  # pragma: no cover - requires the SDK
