@@ -520,7 +520,16 @@ def slice_world(
         true = [v for v in history if datetime.fromisoformat(str(v["valid_from"])) <= cut_dt]
         if not true:
             continue
-        current = true[-1]
+        # the version believed at the cut: one retracted by then is not (the ledger's
+        # version_at); the history still lists every version started by the cut
+        believed = [
+            v
+            for v in true
+            if not (
+                v.get("retracted_at") and datetime.fromisoformat(str(v["retracted_at"])) <= cut_dt
+            )
+        ]
+        current = believed[-1] if believed else true[0]
         by_stance: dict[str, set[str]] = {}
         for edge in asserts.get(fact["id"], []):
             by_stance.setdefault(str(edge["props"]["stance"]), set()).add(paths[edge["src"]])
@@ -765,6 +774,7 @@ REGISTRY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("value", "text"),
     ("canonical", "text"),
     ("valid_from", "timestamp"),
+    ("retracted_at", "timestamp"),
 )
 
 
@@ -774,7 +784,9 @@ def project_registry(world_dir: Path | str, project: str) -> list[dict[str, str]
     The system of record beside the documents (a config or ownership registry): a
     test set can let ``sql`` read the current value here while a ``text_search``
     reader meets stale statements in the documents. Rows carry the attribute
-    name, never the gold stance labels.
+    name, never the gold stance labels. A version found to be an error carries its
+    ``retracted_at`` (empty otherwise): from then on the version before it holds
+    again, so a ``sql`` reader can tell the restored value from the error.
     """
     world_dir = Path(world_dir)
     nodes = {n["id"]: n for n in _jsonl(world_dir / "kg" / "nodes.jsonl")}
@@ -796,6 +808,9 @@ def project_registry(world_dir: Path | str, project: str) -> list[dict[str, str]
                 # cleaned as the value is: a record is CSV with no quoted cell
                 "canonical": str(props.get("canonical", props["value"])).replace(",", ";"),
                 "valid_from": f"{str(props['valid_from'])[:19]}Z",
+                "retracted_at": f"{str(props['retracted_at'])[:19]}Z"
+                if props.get("retracted_at")
+                else "",
             }
         )
     return sorted(rows, key=lambda r: (r["attribute"], int(r["version"])))

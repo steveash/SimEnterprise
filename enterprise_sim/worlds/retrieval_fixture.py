@@ -68,6 +68,43 @@ def _midpoint(start: str, end: str) -> str:
     return (a + (b - a) / 2).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _belief_segments(
+    history: list[dict[str, Any]],
+) -> list[tuple[str, str | None, dict[str, Any]]]:
+    """``(start, end, version)`` spans over which each version is the one believed.
+
+    A version is believed from its ``valid_from`` until a later one starts or it is
+    retracted; after a retraction the latest earlier version not itself retracted is
+    believed again (the ledger's ``version_at``). The last span is open (``None``).
+    """
+    stamps = sorted(
+        {datetime.fromisoformat(str(v["valid_from"])) for v in history}
+        | {datetime.fromisoformat(str(v["retracted_at"])) for v in history if v.get("retracted_at")}
+    )
+
+    def believed(at: datetime) -> dict[str, Any] | None:
+        current = None
+        for v in history:
+            retracted = v.get("retracted_at")
+            if datetime.fromisoformat(str(v["valid_from"])) <= at and not (
+                retracted and datetime.fromisoformat(str(retracted)) <= at
+            ):
+                current = v
+        return current
+
+    spans: list[tuple[str, str | None, dict[str, Any]]] = []
+    for index, start in enumerate(stamps):
+        version = believed(start)
+        if version is None:
+            continue
+        end = stamps[index + 1] if index + 1 < len(stamps) else None
+        if spans and spans[-1][2] is version:
+            spans[-1] = (spans[-1][0], end.isoformat() if end else None, version)
+        else:
+            spans.append((start.isoformat(), end.isoformat() if end else None, version))
+    return spans
+
+
 def _lines(rows: Iterable[dict[str, Any]]) -> bytes:
     return "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows).encode()
 
@@ -189,13 +226,19 @@ def build_fixture(export_dir: Path) -> dict[str, bytes]:
                 "not_served": [k for k in chain if k != f"fact:{fact_id}@v{current}"],
             }
         )
-        for older, newer in zip(live, live[1:], strict=False):
-            n = int(older["version"])
+        # one as-of query per earlier version a reader believed, at the middle of the
+        # first span it was believed (a retracted version is never served)
+        asked: set[int] = set()
+        for start, end, version in _belief_segments(history):
+            n = int(version["version"])
+            if end is None or version.get("retracted_at") or n in asked:
+                continue
+            asked.add(n)
             queries.append(
                 {
                     "id": f"{fact_id}:as-of-v{n}",
                     "query": question,
-                    "as_of": _midpoint(str(older["valid_from"]), str(newer["valid_from"])),
+                    "as_of": _midpoint(start, end),
                     "answers": _answers(fact_id, n, stated, about),
                     "served": [f"fact:{fact_id}@v{n}"],
                     "not_served": [k for k in chain if k != f"fact:{fact_id}@v{n}"],
