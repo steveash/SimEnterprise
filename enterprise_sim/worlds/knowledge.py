@@ -486,7 +486,12 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         by_number = {v.number: v for v in believed}
         for version in history:
             number = int(version["version"])
-            replaced = belief.predecessor(believed, by_number[number])
+            # a retracted version is no change of the chain: it replaces nothing
+            replaced = (
+                None
+                if by_number[number].retracted_at is not None
+                else belief.predecessor(believed, by_number[number])
+            )
             replacing = belief.successor(believed, by_number[number])
             people = dict(holders.get(number, {}))
             if owner is not None and owner not in people:
@@ -526,7 +531,7 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
             )
             if access is not None:
                 items[-1]["reach"] = _reach(ex, str(items[-1]["canonical"]), access)
-            if replaced is not None:  # a later-retracted change was announced too
+            if replaced is not None:
                 supersessions.append(
                     {
                         "fact": fact_id,
@@ -675,8 +680,13 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
     for key in ("roster", "settings", "statements_complete"):
         if layer.get(key) != fresh.get(key):
             problems.append(f"the {key} is not the {key} of this export")
+    if layer.get("supersessions") != fresh.get("supersessions"):
+        problems.append("the supersessions are not the supersessions of this export")
     fresh_items = {i["id"]: i for i in fresh["items"]}
     for item_id, item in items.items():
+        for link in ("supersedes", "superseded_by"):
+            if item.get(link) != fresh_items.get(item_id, {}).get(link):
+                problems.append(f"{item_id}: its {link} is not this export's")
         if item.get("caveats") != fresh_items.get(item_id, {}).get("caveats"):
             problems.append(f"{item_id}: its caveats are not this export's")
         if item.get("statements") != fresh_items.get(item_id, {}).get("statements"):

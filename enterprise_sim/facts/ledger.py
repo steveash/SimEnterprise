@@ -697,7 +697,8 @@ def ledger_graph(world: World, ledger: Ledger) -> None:
             )
             # a change replaces the version believed just before it (after a
             # retraction, the restored one), never by number alone
-            replaced = record.predecessor(version)
+            # a retracted version is no change of the chain: it supersedes nothing
+            replaced = record.predecessor(version) if version.retracted_at is None else None
             if replaced is not None:
                 previous = record.version_id(replaced.number)
                 world.add_edge(

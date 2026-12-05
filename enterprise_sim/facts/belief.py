@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 __all__ = [
@@ -50,8 +50,15 @@ class Believable(Protocol):
 
 
 def parse_time(text: object) -> datetime:
-    """An ISO time; a trailing ``Z`` is UTC written the export's way."""
-    return datetime.fromisoformat(str(text).removesuffix("Z"))
+    """An ISO time as a naive UTC time (the ledger's own times are naive).
+
+    ``Z`` and ``+00:00`` are the same instant; an offset is converted to UTC, so every
+    spelling of a time compares with every other. A date alone is its midnight.
+    """
+    parsed = datetime.fromisoformat(str(text).removesuffix("Z"))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,9 +117,18 @@ def believed_before[V: Believable](versions: Sequence[V], at: datetime) -> V | N
 
 
 def predecessor[V: Believable](versions: Sequence[V], version: V) -> V | None:
-    """The version ``version``'s change replaced: the one believed just before it began."""
-    earlier = [v for v in versions if v.number < version.number]
-    return believed_before(earlier, version.valid_from)
+    """The version ``version``'s change replaced: of the earlier-numbered versions never
+    retracted, the one believed when it began (``None`` for a first version).
+
+    A retracted version is never replaced (its retraction ended it), so a change is
+    always measured against a real version: one starting at the very moment of a
+    retraction replaces the restored version, and one starting at the same moment as
+    an earlier version replaces that version. Asked of a retracted version, it names
+    the version its change claimed to replace (what its announcement called old);
+    the chain itself (:func:`effective_chain`) leaves a retracted version out.
+    """
+    earlier = [v for v in versions if v.number < version.number and v.retracted_at is None]
+    return believed_at(earlier, version.valid_from)
 
 
 def successor[V: Believable](versions: Sequence[V], version: V) -> V | None:

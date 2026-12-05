@@ -84,8 +84,8 @@ def _belief_segments(
     believed again (the ledger's ``version_at``). The last span is open (``None``).
     """
     stamps = sorted(
-        {datetime.fromisoformat(str(v["valid_from"])) for v in history}
-        | {datetime.fromisoformat(str(v["retracted_at"])) for v in history if v.get("retracted_at")}
+        {belief.parse_time(v["valid_from"]) for v in history}
+        | {belief.parse_time(v["retracted_at"]) for v in history if v.get("retracted_at")}
     )
 
     chain = belief.from_props(history)

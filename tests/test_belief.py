@@ -60,6 +60,28 @@ def test_the_effective_chain_skips_the_retracted_version() -> None:
     assert belief.effective_chain(_CHAIN) == [v1, v3]
 
 
+def test_a_change_at_the_moment_of_a_retraction_replaces_the_restored_version() -> None:
+    v1, v2, v3 = _V(1, _d(5)), _V(2, _d(14), _d(20)), _V(3, _d(20))
+    chain = [v1, v2, v3]
+    assert belief.predecessor(chain, v3) is v1
+    assert belief.successor(chain, v1) is v3
+
+
+def test_versions_starting_together_still_link() -> None:
+    v1, v2 = _V(1, _d(5)), _V(2, _d(5))
+    chain = [v1, v2]
+    assert belief.believed_at(chain, _d(5)) is v2
+    assert belief.predecessor(chain, v2) is v1
+    assert belief.successor(chain, v1) is v2
+
+
+@pytest.mark.parametrize(
+    "text", ["2026-01-05T09:00:00", "2026-01-05T09:00:00Z", "2026-01-05T10:00:00+01:00"]
+)
+def test_every_spelling_of_a_time_is_the_same_naive_utc_time(text: str) -> None:
+    assert belief.parse_time(text) == _d(5)
+
+
 # -- every reader of a world follows it ------------------------------------------------
 
 _BUDGET = "fact:build-software-engineering:budget"
@@ -113,11 +135,11 @@ def test_the_graph_says_the_change_replaced_the_restored_version(world_dir: Path
         if e["type"] == "supersedes"
     }
     assert supersedes[f"{_BUDGET}@v3"] == f"{_BUDGET}@v1"
-    assert supersedes[f"{_BUDGET}@v2"] == f"{_BUDGET}@v1"
+    assert f"{_BUDGET}@v2" not in supersedes  # a retracted version is no change
     for fact, history in _versions(world_dir).items():
         chain = belief.from_props(history)
         for v in chain:
-            replaced = belief.predecessor(chain, v)
+            replaced = None if v.retracted_at else belief.predecessor(chain, v)
             expected = None if replaced is None else f"{fact}@v{replaced.number}"
             assert supersedes.get(f"{fact}@v{v.number}") == expected
 
@@ -142,7 +164,16 @@ def test_the_knowledge_chain_and_corrections_skip_the_retracted_version(export: 
     items = {i["id"]: i for i in layer["items"]}
     v1, v2, v3 = (items[f"{_BUDGET}@v{n}"] for n in (1, 2, 3))
     assert v1["superseded_by"] == v3["id"] and v3["supersedes"] == v1["id"]
-    assert v2["supersedes"] == v1["id"] and v2["superseded_by"] is None
+    assert v2["supersedes"] is None and v2["superseded_by"] is None
+    assert all(s["new"] != v2["id"] for s in layer["supersessions"])
+    # an update naming the restored value as old credits it, never the retracted one
+    old = {s["path"] for s in v1["statements"] if s["kind"] == "update_old"}
+    assert old and not any(s["kind"] == "update_old" for s in v2["statements"] if s["path"] in old)
+    edited = json.loads(json.dumps(layer))
+    for item in edited["items"]:
+        if item["id"] == v1["id"]:
+            item["superseded_by"] = v2["id"]
+    assert any("superseded_by" in p for p in check_layer(export, edited))
     for item in items.values():
         after = items.get(item["superseded_by"] or "")
         assert after is None or not after["retracted_at"], item["id"]
@@ -282,3 +313,23 @@ def test_a_costly_fact_is_the_version_believed_at_the_window_end() -> None:
         "fact:other",
     )
     assert [f["item"] for f in found] == ["fact:p:budget@v1"]
+
+
+def test_the_changelog_and_the_as_of_question_skip_the_retracted_change(
+    world_dir: Path,
+) -> None:
+    from enterprise_sim.benchmark.fact_questions import fact_drafts
+    from enterprise_sim.benchmark.generate import load_world_kg
+
+    store = _versions(world_dir)["fact:build-software-engineering:datastore"]
+    assert [bool(v["retracted_at"]) for v in store] == [False, True, False]
+    (log,) = list(world_dir.rglob("CHANGELOG.md"))
+    text = log.read_text(encoding="utf-8")
+    assert f"changed from {store[0]['value']} to {store[2]['value']}" in text
+    budget = _versions(world_dir)[_BUDGET]
+    (as_of,) = [
+        d
+        for d in fact_drafts(load_world_kg(world_dir))
+        if d.qtype == "as_of" and d.expected_ids == (f"{_BUDGET}@v1",)
+    ]
+    assert f"before it changed on {str(budget[2]['valid_from'])[:10]}" in as_of.question

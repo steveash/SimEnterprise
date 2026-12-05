@@ -75,8 +75,11 @@ def fact_drafts(world: World) -> Iterator[_Draft]:
             expected_label=latest[2],
             difficulty="hard" if len(rows) > 1 else "easy",
         )
-        if len(rows) > 1:
-            first, second = rows[0], rows[1]
+        # a change found to be an error and retracted is no change (facts.belief): the
+        # real changes are the versions never retracted, after the first
+        changes = [r for r in rows[1:] if not _retracted(world, r[1])]
+        if changes:
+            first, second = rows[0], changes[0]
             day = datetime.fromisoformat(first[3]).date().isoformat()
             changed = datetime.fromisoformat(second[3]).date().isoformat()
             yield _Draft(
@@ -89,8 +92,6 @@ def fact_drafts(world: World) -> Iterator[_Draft]:
                 expected_label=first[2],
                 difficulty="hard",
             )
-            # a change found to be an error and retracted is no change (facts.belief)
-            changes = [r for r in rows[1:] if not _retracted(world, r[1])]
             yield _Draft(
                 reasoning_type="temporal",
                 qtype="count",
