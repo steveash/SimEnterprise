@@ -32,5 +32,4 @@ Dependencies: `uv sync --extra dev`.
 
 ## Task tracking
 
-This repo uses **bd (beads)**; run `bd prime`. See the gastown workspace
-`CLAUDE.md` for the full agent workflow. Prefix: `esim`.
+Task tracking: GitHub issues.
