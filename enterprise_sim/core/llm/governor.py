@@ -119,7 +119,13 @@ class CallGovernor:
             self.check()
 
     def record(self, *, rate_limited: bool) -> None:
-        """Log one attempt's outcome; trip the gate if the window's share is too high."""
+        """Log one attempt's outcome; trip the gate if the window's share is too high.
+
+        The share is checked after every outcome, not only after a refusal: the
+        attempt that brings the window up to ``min_samples`` may well succeed. A
+        success that trips the gate writes ``STOP`` but does not raise (its answer
+        is good); every later attempt is refused by :meth:`check`.
+        """
         now = self._clock()
         line = f"{now:.3f} {1 if rate_limited else 0}\n".encode()
         log = self._dir / "outcomes.log"
@@ -129,16 +135,16 @@ class CallGovernor:
                 os.write(fd, line)
             finally:
                 os.close(fd)
-        if not rate_limited:
-            return
         total, limited = self.window_counts(now)
         if total >= self._min_samples and limited > self._threshold * total:
             reason = (
                 f"{limited} of {total} attempts rate limited in the last "
                 f"{self._window:.0f} s (threshold {self._threshold:.0%})"
             )
-            self.stop_file.write_text(reason + "\n", encoding="utf-8")
-            raise RateLimitTripped(f"call gate stopped: {reason}")
+            if not self.stop_file.exists():
+                self.stop_file.write_text(reason + "\n", encoding="utf-8")
+            if rate_limited:
+                raise RateLimitTripped(f"call gate stopped: {reason}")
 
     def window_counts(self, now: float | None = None) -> tuple[int, int]:
         """``(attempts, rate_limited)`` over the rolling window, across processes."""

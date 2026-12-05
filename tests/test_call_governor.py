@@ -160,6 +160,30 @@ def test_the_gate_trips_above_ten_percent_and_stops_every_client(tmp_path: Path)
     assert other.attempts == 0
 
 
+def test_a_success_that_reaches_min_samples_trips_the_gate(tmp_path: Path) -> None:
+    """Four refusals then sixteen successes: 4 of 20 = 20%, so the 20th attempt trips."""
+    governor = CallGovernor(tmp_path / "gate", slots=2, min_samples=20)
+    for _ in range(4):
+        governor.record(rate_limited=True)  # below min_samples: no trip yet
+    for _ in range(15):
+        governor.record(rate_limited=False)
+    assert not governor.stop_file.exists()
+    governor.record(rate_limited=False)  # the 20th: the success itself does not raise
+    assert "4 of 20" in governor.stop_file.read_text(encoding="utf-8")
+    with pytest.raises(RateLimitTripped):
+        governor.check()
+
+
+def test_every_failed_attempt_counts_toward_the_window(tmp_path: Path) -> None:
+    """A mixed 429/5xx incident: the 5xx attempts are samples too."""
+    governor = CallGovernor(tmp_path / "gate", slots=1, min_samples=20)
+    backend = _Scripted(["5xx", "429"] * 3)
+    client = _client(backend, governor, [])
+    client.generate_structured(_prompt(), {})
+    assert backend.attempts == 7
+    assert governor.window_counts() == (7, 3)
+
+
 def test_a_tripped_gate_does_not_retry_the_refused_call(tmp_path: Path) -> None:
     governor = CallGovernor(tmp_path / "gate", min_samples=1)
     backend = _Scripted(["429"] * 5)

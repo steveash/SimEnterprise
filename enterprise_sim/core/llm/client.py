@@ -370,8 +370,12 @@ class LLMClient:
             try:
                 completion = run()
             except TransientLLMError as exc:
-                if exc.rate_limited:
-                    governor.record(rate_limited=True)  # raises once the gate trips
+                # every attempt counts toward the window, a 5xx or timeout too, so a
+                # mixed incident still reaches min_samples
+                governor.record(rate_limited=exc.rate_limited)  # raises once tripped
+                raise
+            except Exception:
+                governor.record(rate_limited=False)
                 raise
         governor.record(rate_limited=False)
         return completion
