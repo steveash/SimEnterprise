@@ -16,8 +16,34 @@ from __future__ import annotations
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
+
+from enterprise_sim.core.config.access import AccessConfig
+from enterprise_sim.core.config.caveats import CaveatsConfig
+from enterprise_sim.core.config.concurrency import ConcurrencyConfig
+from enterprise_sim.core.config.diversity import (
+    ChatConfig,
+    CodeConfig,
+    DataMessinessConfig,
+    FactsConfig,
+    FormatsConfig,
+    MessinessConfig,
+    OfflineBackend,
+    OrgConfig,
+    PrivacyConfig,
+    _range,
+)
+from enterprise_sim.core.config.isolation import IsolationConfig
+from enterprise_sim.core.config.ladder import LadderConfig
 
 
 class _Frozen(BaseModel):
@@ -96,6 +122,36 @@ class DepartmentConfig(_Frozen):
     """
 
     archetype: str = Field(min_length=1, description="A registered department archetype name.")
+    squads_per_team: str | None = Field(
+        default=None,
+        description=(
+            "How many squads each of this department's team shapes staffs, 'lo..hi'; "
+            "overrides [org] squads_per_team here only. Unset: the [org] value."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_squads(self) -> DepartmentConfig:
+        if self.squads_range is not None and self.squads_range[0] < 1:
+            raise ValueError("squads_per_team must start at 1 or more")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Every dump (config.json, the digest, round trips) omits an unset knob.
+
+        So a department without it serializes as it did before the knob existed,
+        and no world id or stored config moves.
+        """
+        data: dict[str, Any] = handler(self)
+        if data.get("squads_per_team") is None:
+            data.pop("squads_per_team", None)
+        return data
+
+    @property
+    def squads_range(self) -> tuple[int, int] | None:
+        """The department's own squad range, or ``None`` to use ``[org]``'s."""
+        return None if self.squads_per_team is None else _range(self.squads_per_team)
 
 
 class SimulationConfig(_Frozen):
@@ -130,6 +186,13 @@ class ModelConfig(_Frozen):
         ge=0.0,
         le=1.0,
         description="Realism/cost dial in [0,1]; higher trades cost for fidelity.",
+    )
+    offline_backend: OfflineBackend = Field(
+        default=OfflineBackend.FAKE,
+        description=(
+            "Render backend without --live: fake (prompt echo, structure only) or "
+            "synth (deterministic fact-bearing prose)."
+        ),
     )
 
 
@@ -215,6 +278,10 @@ class DataPlanConfig(_Frozen):
     rows_per_partition: int = Field(
         default=2_000_000, ge=10_000, description="Target rows per parquet part file."
     )
+    messiness: DataMessinessConfig = Field(
+        default_factory=DataMessinessConfig,
+        description="Raw-table noise (nulls, duplicate rows, label drift, outliers, schema drift).",
+    )
 
 
 class WorldConfig(_Frozen):
@@ -252,6 +319,54 @@ class WorldConfig(_Frozen):
             "it does not change the corpus or graph, so adding data never changes "
             "a world's id."
         ),
+    )
+    facts: FactsConfig = Field(
+        default_factory=FactsConfig,
+        description="The fact ledger: changing per-project facts, stale/conflicting assertions.",
+    )
+    messiness: MessinessConfig = Field(
+        default_factory=MessinessConfig,
+        description="Surface noise injected into rendered documents, labelled in the gold KG.",
+    )
+    privacy: PrivacyConfig = Field(
+        default_factory=PrivacyConfig,
+        description="Labelled sensitive-category sentences about people (no PII shapes).",
+    )
+    ladder: LadderConfig = Field(
+        default_factory=LadderConfig,
+        description="The size ladder this world is a rung of (labels only; not in the digest).",
+    )
+    access: AccessConfig = Field(
+        default_factory=AccessConfig,
+        description="Which documents only named people may read (in the digest when set).",
+    )
+    concurrency: ConcurrencyConfig = Field(
+        default_factory=ConcurrencyConfig,
+        description="Concurrent days: two teams' same-hours work around a mid-day fact change.",
+    )
+    caveats: CaveatsConfig = Field(
+        default_factory=CaveatsConfig,
+        description="Caveats: a decision's exception or adjustment that changes the value to use.",
+    )
+    isolation: IsolationConfig = Field(
+        default_factory=IsolationConfig,
+        description="Walled projects whose knowledge must not cross.",
+    )
+    code: CodeConfig = Field(
+        default_factory=CodeConfig,
+        description="Repository artifacts per engineering project (config, README, source).",
+    )
+    chat: ChatConfig = Field(
+        default_factory=ChatConfig,
+        description="Team-channel threads restating documents' facts, one fact per message.",
+    )
+    formats: FormatsConfig = Field(
+        default_factory=FormatsConfig,
+        description="Bind kit document kinds to the pptx / e-mail / invite producers.",
+    )
+    org: OrgConfig = Field(
+        default_factory=OrgConfig,
+        description="Org-shape overrides: department cap, squads per team shape, turnover.",
     )
     plugins: tuple[str, ...] = Field(
         default=(),

@@ -38,8 +38,10 @@ from datetime import datetime, timedelta
 
 from enterprise_sim.core.events import Event
 from enterprise_sim.core.llm import LLMClient, Prompt, assemble_prompt
+from enterprise_sim.core.llm.brief import facts_block_for
 from enterprise_sim.core.registry import PRODUCERS
 from enterprise_sim.core.world import Edge, Node, WorldView
+from enterprise_sim.facts.ledger import required_values
 from enterprise_sim.producers.artifact import Mention, ProducedArtifact, ValidationIssue
 from enterprise_sim.producers.grounding import Roster, detect_unresolved_names, tag_mentions
 from enterprise_sim.producers.markdown import ProducerContext
@@ -153,6 +155,12 @@ class JiraProducer:
             ctx=ctx,
             path=path,
             cache_hits=cache_hits,
+        )
+        description = ctx.messy(
+            description,
+            key=_artifact_id_for(event),
+            roster=roster,
+            keep=required_values(event.payload),
         )
         comments = self._build_comments(
             commenters=commenters,
@@ -332,6 +340,7 @@ class JiraProducer:
                 at=at,
             )
             cache_hits.append(hit)
+            text = ctx.messy(text, key=f"{_artifact_id_for(event)}#c{i}", roster=roster)
             comments.append(
                 {
                     "author": {"displayName": _display_name(person), "accountId": person.id},
@@ -385,6 +394,10 @@ def _task_brief(
     ]
     if reporter is not None:
         lines.append(f"Reported by: {_display_name(reporter)}.")
+    facts = facts_block_for(event.payload)
+    if facts:
+        lines.append("")
+        lines.append(facts)
     lines.append("")
     lines.append(roster.roster_block())
     if candidates:

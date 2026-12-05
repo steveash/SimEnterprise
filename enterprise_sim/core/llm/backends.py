@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -202,6 +203,14 @@ def _usage_from_sdk(raw_usage: Any) -> TokenUsage:
     )
 
 
+_NO_SAMPLING = re.compile(r"claude-(?:opus|sonnet|haiku)-5|fable|mythos|opus-4-[78]")
+
+
+def accepts_temperature(model: str) -> bool:
+    """Whether ``model`` takes a ``temperature``: the current models refuse it (400)."""
+    return _NO_SAMPLING.search(model) is None
+
+
 class _AnthropicSDKBackend:
     """Shared implementation for the two official-SDK backends (§7).
 
@@ -249,10 +258,11 @@ class _AnthropicSDKBackend:
     ) -> tuple[dict[str, Any], TokenUsage]:  # pragma: no cover - requires the SDK
         client = self._client_or_create()
         try:
+            sampling = {"temperature": temperature} if accepts_temperature(model) else {}
             response = client.messages.create(
                 model=model,
                 max_tokens=self._max_tokens,
-                temperature=temperature,
+                **sampling,
                 system=self._system_blocks(prompt),
                 tools=[
                     {
@@ -319,6 +329,11 @@ class _AnthropicSDKBackend:
         )
 
 
+# The SDK's own retries would retry a 429 within a second, outside the client's
+# backoff and the call governor; the client owns every retry.
+_SDK_RETRIES = 0
+
+
 class AnthropicAPIBackend(_AnthropicSDKBackend):
     """Official SDK + ``ANTHROPIC_API_KEY`` (§7). Supports prompt caching."""
 
@@ -328,7 +343,7 @@ class AnthropicAPIBackend(_AnthropicSDKBackend):
         import importlib
 
         anthropic = importlib.import_module("anthropic")
-        return anthropic.Anthropic()
+        return anthropic.Anthropic(max_retries=_SDK_RETRIES)
 
 
 class BedrockBackend(_AnthropicSDKBackend):
@@ -338,9 +353,19 @@ class BedrockBackend(_AnthropicSDKBackend):
 
     def _make_client(self) -> Any:  # pragma: no cover - requires the SDK
         import importlib
+        import os
 
         anthropic = importlib.import_module("anthropic")
-        return anthropic.AnthropicBedrock()
+        if os.environ.get("ANTHROPIC_BEDROCK_BASE_URL"):
+            # A signing proxy (the SDK reads its URL from this variable) signs the
+            # request itself; the SDK still signs locally first, so it needs some
+            # key material, and placeholders are enough: no credential is used.
+            return anthropic.AnthropicBedrock(
+                aws_access_key="signed-by-proxy",
+                aws_secret_key="signed-by-proxy",
+                max_retries=_SDK_RETRIES,
+            )
+        return anthropic.AnthropicBedrock(max_retries=_SDK_RETRIES)
 
 
 # Reframes the Claude Code agent as a bulk text-generation endpoint. Without it
@@ -518,7 +543,9 @@ def _normalize_sdk_error(exc: Exception) -> LLMError:  # pragma: no cover - requ
     """
     status = getattr(exc, "status_code", None)
     retry_after = _retry_after_from(exc)
-    if status == 429 or (isinstance(status, int) and 500 <= status < 600):
+    if status == 429:
+        return TransientLLMError(str(exc), retry_after=retry_after, rate_limited=True)
+    if isinstance(status, int) and 500 <= status < 600:
         return TransientLLMError(str(exc), retry_after=retry_after)
     if retry_after is not None:
         return TransientLLMError(str(exc), retry_after=retry_after)
@@ -547,6 +574,10 @@ def build_backend(name: str, **kwargs: Any) -> Backend:
     """
     if name == "fake":
         return FakeBackend()
+    if name == "synth":
+        from enterprise_sim.core.llm.synth import SynthBackend
+
+        return SynthBackend()
     if name == "anthropic_api":
         return AnthropicAPIBackend(**kwargs)
     if name == "bedrock":
@@ -555,7 +586,7 @@ def build_backend(name: str, **kwargs: Any) -> Backend:
         return ClaudeCLIBackend(**kwargs)
     raise ValueError(
         f"unknown LLM backend {name!r}; expected one of "
-        "['anthropic_api', 'bedrock', 'claude_cli', 'fake']"
+        "['anthropic_api', 'bedrock', 'claude_cli', 'fake', 'synth']"
     )
 
 
