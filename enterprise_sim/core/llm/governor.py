@@ -129,13 +129,18 @@ class CallGovernor:
         now = self._clock()
         line = f"{now:.3f} {1 if rate_limited else 0}\n".encode()
         log = self._dir / "outcomes.log"
+        # Append and count under one exclusive lock (threads and processes alike), so
+        # every outcome is judged against the window exactly as it stood when it was
+        # added: a crossing at 3 of 29 is never hidden by a 30th outcome landing
+        # before the 29th's count.
         with self._log_lock:
             fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
             try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
                 os.write(fd, line)
+                total, limited = self.window_counts(now)
             finally:
-                os.close(fd)
-        total, limited = self.window_counts(now)
+                os.close(fd)  # closing releases the lock
         if total >= self._min_samples and limited > self._threshold * total:
             reason = (
                 f"{limited} of {total} attempts rate limited in the last "

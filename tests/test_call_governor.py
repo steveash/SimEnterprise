@@ -247,3 +247,51 @@ def test_a_cli_quota_refusal_is_a_rate_limit(stdout: str, stderr: str, limited: 
     error = _cli_failure(1, stdout, stderr)
     assert isinstance(error, TransientLLMError)
     assert error.rate_limited is limited
+
+
+def _race_a_429_and_a_success(gate: Path) -> tuple[list[tuple[int, int]], bool]:
+    """28 outcomes (two 429s), then a 429 and a success recorded at once."""
+    governor = CallGovernor(gate, min_samples=20)
+    for i in range(28):
+        governor.record(rate_limited=i < 2)
+    seen: list[tuple[int, int]] = []
+    original = governor.window_counts
+
+    def counting(now: float | None = None) -> tuple[int, int]:
+        result = original(now)
+        seen.append(result)
+        time.sleep(0.002)  # widen the window between appending and counting
+        return result
+
+    governor.window_counts = counting  # type: ignore[method-assign]
+    tripped: list[bool] = []
+
+    def limited() -> None:
+        try:
+            governor.record(rate_limited=True)
+        except RateLimitTripped:
+            tripped.append(True)
+
+    threads = [
+        threading.Thread(target=limited),
+        threading.Thread(target=governor.record, kwargs={"rate_limited": False}),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert bool(tripped) == governor.stop_file.exists()
+    return sorted(seen), bool(tripped)
+
+
+def test_concurrent_outcomes_never_hide_a_crossing(tmp_path: Path) -> None:
+    """Each outcome is counted with the window as it stood when it was appended.
+
+    The 429 is counted at 3 of 29 (above 10%: the gate trips) or, if the success
+    lands first, at 3 of 30 (exactly 10%: it does not). Two counts both reading
+    3 of 30 would hide the crossing at 29.
+    """
+    for trial in range(20):
+        seen, tripped = _race_a_429_and_a_success(tmp_path / f"gate-{trial}")
+        assert seen in ([(29, 3), (30, 3)], [(29, 2), (30, 3)]), seen
+        assert tripped == ((29, 3) in seen)
