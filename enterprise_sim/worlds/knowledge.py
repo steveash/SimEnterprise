@@ -213,6 +213,8 @@ def _table_holds(ex: _Export, path: str, token: str, until: str | None = None) -
     ``2026-03-27`` row does not state a target date of 2026-03-27). With ``until`` (an
     ISO time), a row counts only when every date or timestamp cell in it is on or before
     it: a row written later is not evidence at that time. An undated row always counts.
+    An update column (the registry's ``retracted_at``) dates a later change to the row,
+    never its writing, so it never hides the row.
     """
     if not token:
         return False
@@ -220,10 +222,15 @@ def _table_holds(ex: _Export, path: str, token: str, until: str | None = None) -
     entry = next((t for t in ex.manifest.get("tables", ()) if t.get("path") == path), None)
     if entry is None:
         return False
-    types = [str(c.get("type", "text")) for c in entry.get("columns", ())]
+    columns = list(entry.get("columns", ()))
+    types = [str(c.get("type", "text")) for c in columns]
     rows = csv.reader(io.StringIO(ex.text(path)))
     next(rows, None)  # the header is never evidence
-    dated = [i for i, kind in enumerate(types) if kind in ("date", "timestamp")]
+    dated = [
+        i
+        for i, kind in enumerate(types)
+        if kind in ("date", "timestamp") and columns[i].get("name") not in _UPDATE_COLUMNS
+    ]
     for row in rows:
         if until is not None and any(
             i < len(row) and row[i] and row[i][: len(until)] > until[: len(row[i])] for i in dated
@@ -236,6 +243,10 @@ def _table_holds(ex: _Export, path: str, token: str, until: str | None = None) -
             if kind not in ("text", "date", "timestamp") and cell == token:
                 return True
     return False
+
+
+#: Timestamp columns that record a later change to a row, not when it was written.
+_UPDATE_COLUMNS = frozenset({"retracted_at"})
 
 
 def _costly_facts(

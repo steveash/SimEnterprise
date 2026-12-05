@@ -147,3 +147,25 @@ def test_belief_spans_restore_the_earlier_version_after_a_retraction() -> None:
         ("2026-01-20T09:00:00", "2026-01-25T09:00:00", 1),
         ("2026-01-25T09:00:00", None, 3),
     ]
+
+
+def test_a_registry_row_is_evidence_before_its_retraction(world_dir: Path, tmp_path: Path) -> None:
+    """``retracted_at`` dates a later change to a row, never its writing."""
+    from enterprise_sim.worlds.knowledge import _Export, _table_holds
+
+    export = export_world(world_dir, tmp_path / "out").directory
+    manifest = json.loads((export / "export.json").read_text(encoding="utf-8"))
+    (table,) = [t for t in manifest["tables"] if t["path"].startswith("registry/build-software")]
+    with (export / table["path"]).open(encoding="utf-8", newline="") as fh:
+        every = list(csv.DictReader(fh))
+    counts: dict[str, int] = {}
+    for r in every:
+        counts[r["value"]] = counts.get(r["value"], 0) + 1
+    # only values no other row states, so the row itself is the evidence
+    rows = [r for r in every if r["retracted_at"] and counts[r["value"]] == 1]
+    assert rows
+    ex = _Export(export)
+    for row in rows:
+        at = row["valid_from"].rstrip("Z")
+        assert at < row["retracted_at"].rstrip("Z")
+        assert _table_holds(ex, table["path"], row["value"], at), row
