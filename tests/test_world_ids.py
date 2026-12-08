@@ -56,6 +56,7 @@ PINNED = {
     "worlds/docs-only-professional.toml": "harrow-vale-advisory-cba54c864d9b",
     "worlds/retail-chain-ops.toml": "tallow-street-goods-7220fc0e985a",
     "worlds/enterprise-sprawl.toml": "meridian-holdings-8ea3a90f92f0",
+    "worlds/enterprise-dense-duplicates.toml": "meridian-holdings-848ed102b129",
     "worlds/startup-long-horizon.toml": "fennel-robotics-506abcb1dc54",
 }
 

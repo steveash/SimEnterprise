@@ -324,6 +324,33 @@ def build_corpus(
             distractors=config.caveats.distractors,
         )
         _journal_planted(noted, plans, journal)
+    if ledger and config.dense_duplicates.tiers:
+        # dense near-duplicates (facts.dense): an old value repeated by many notes
+        # before a later correction, never on another planter's fact or a closed project
+        from enterprise_sim.exporters.access import restricted_projects
+        from enterprise_sim.facts.dense import plan_dense
+
+        taken = frozenset(
+            str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
+        )
+        projects: dict[str, dict[str, Any]] = {
+            n.id: {"type": "Project", "props": dict(n.props)}
+            for n in world.nodes_by_type("Project")
+        }
+        closed = restricted_projects(projects, {"access": config.access.model_dump()}) | {
+            pid for pid, n in projects.items() if n["props"].get("walled")
+        }
+        dense = plan_dense(
+            world,
+            ledger,
+            config.dense_duplicates,
+            seed=config.seed,
+            start=datetime.combine(config.simulation.period_start, datetime.min.time()),
+            end=datetime.combine(config.simulation.period_end, datetime.max.time()),
+            avoid=taken,
+            closed=frozenset(closed),
+        )
+        _journal_planted(dense, plans, journal)
     if ledger:
         ledger_graph(world, ledger)
         people_of = _people_by_department(world)
@@ -735,6 +762,10 @@ def _render_scenario(
                         )
         if ctx.noise is not None:
             produced += apply_document_messiness(produced, ctx.noise)
+        if event.payload.get("dense"):  # facts.dense: the anchor note's near-duplicates
+            from enterprise_sim.facts.dense import dense_copies
+
+            produced += [c for a in list(produced) for c in dense_copies(a, world)]
         apply_to_world(world, produced)
         rendered.extend(produced)
         cost = client.cost

@@ -94,6 +94,12 @@ class FactRecord:
     versions: list[Version] = field(default_factory=list)
     announced: set[int] = field(default_factory=set)
     corrected: set[int] = field(default_factory=set)
+    #: versions whose change is announced informally (facts.dense): the update states
+    #: only the new value, never the old one
+    informal: set[int] = field(default_factory=set)
+    #: versions whose change is announced formally (facts.dense): the update states
+    #: the old value as written, so no prose noise rewrites it
+    formal: set[int] = field(default_factory=set)
     #: every value the fact takes over the whole horizon, beyond the window too:
     #: a "conflicting" value is one outside this set, so extending the window
     #: never turns a past wrong statement into a merely early one.
@@ -139,9 +145,14 @@ class Assertion:
     true_version: int
     stated_version: int | None  # None for a conflicting (never true) value
     cited: bool  # the fact belongs to another project this one depends on
+    #: an update that states only the new value (facts.dense), so it is no statement
+    #: of the old one; the key is written only when set
+    informal: bool = False
+    #: the old value an update must state as written (facts.dense); written only when set
+    old: str = ""
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "fact": self.fact,
             "stance": self.stance,
             "value": self.value,
@@ -150,6 +161,11 @@ class Assertion:
             "stated_version": self.stated_version,
             "cited": self.cited,
         }
+        if self.informal:
+            out["informal"] = True
+        if self.old:
+            out["old"] = self.old
+        return out
 
 
 @dataclass(slots=True)
@@ -517,6 +533,8 @@ def assign_assertions(
         chosen: list[tuple[str, bool]] = pending[:count]
         rest = [p for p in pool if p not in chosen]
         chosen += rng.sample(rest, k=min(len(rest), count - len(chosen)))
+        if event.payload.get("only_required"):  # states its required facts and no other
+            chosen = required
         assertions: list[Assertion] = []
         for fact_id, cited in chosen:
             record = ledger.facts[fact_id]
@@ -556,6 +574,13 @@ def _assert(
     def made(stance: str, value: str, statement: str, stated: int | None) -> Assertion:
         return Assertion(record.id, stance, value, statement, true.number, stated, cited)
 
+    if force == "current_only":  # facts.dense: the true value, announcing no change
+        return made(
+            "current",
+            true.value,
+            attr.state(template, subject=subject, value=true.value),
+            true.number,
+        )
     retracted = record.unannounced_retraction(at) if not cited else None
     if retracted is not None:
         record.corrected.add(retracted.number)
@@ -567,7 +592,12 @@ def _assert(
     if not cited and true.number > 1 and true.number not in record.announced:
         record.announced.add(true.number)
         old = record.versions[true.number - 2].value
+        if true.number in record.informal:  # an informal correction: no old value
+            text = attr.state(template, subject=subject, value=true.value)
+            return replace(made("update", true.value, text, true.number), informal=True)
         text = attr.state(attr.update, subject=subject, value=true.value, old=old)
+        if true.number in record.formal:  # a formal correction: its old value as written
+            return replace(made("update", true.value, text, true.number), old=old)
         return made("update", true.value, text, true.number)
     # a planted concurrent event (facts.concurrency) states what its moment calls for:
     # the value true then ("current"), or the one before a change it has not heard of
@@ -628,7 +658,8 @@ def required_values(payload: dict[str, Any]) -> tuple[str, ...]:
     required = set(payload.get("required_facts", ()))
     stated = [str(a["value"]) for a in payload.get("facts", ()) if a.get("fact") in required]
     caveats = [str(c["value_after"]) for c in (payload.get("caveats") or {}).values()]
-    return tuple(stated + caveats)
+    olds = [str(a["old"]) for a in payload.get("facts", ()) if a.get("old")]  # facts.dense
+    return tuple(stated + caveats + olds)
 
 
 # -- the gold KG --------------------------------------------------------------- #
@@ -730,6 +761,7 @@ def assertion_edges(artifact_id: str, event: Event) -> list[Edge]:
                     "true_version": fact["true_version"],
                     "stated_version": fact["stated_version"],
                     "cited": fact["cited"],
+                    **({"informal": True} if fact.get("informal") else {}),
                 },
             )
         )

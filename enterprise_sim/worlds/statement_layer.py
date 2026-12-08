@@ -3,7 +3,8 @@
 A carrier is a document stating a version as true at its date. Other files state a
 version's value too:
 - a stale document (stating a superseded version as current);
-- the next version's update document (stating the old value as old);
+- the next version's update document (stating the old value as old), unless the
+  update is informal (it states only the new value);
 - a retraction (stating the retracted value, and the true one);
 - the project's registry (every version) and trail rows (a document's statements).
 A set that asks who could know a value by a time needs all of them. They come from how
@@ -73,7 +74,7 @@ def statement_entries(
                 found.append((stated_item, "stale"))
             elif stance == "retraction":
                 found.append((stated_item, "retraction"))
-            if stance == "update" and int(stated) > 1:
+            if stance == "update" and int(stated) > 1 and not p.get("informal"):
                 found.append((_item_id(fact, int(stated) - 1), "update_old"))
         if stance == "retraction":  # "was never X": the retracted version is named too
             found += [(i, "retraction") for i in retracted_of.get(str(fact), [])]

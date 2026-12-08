@@ -30,6 +30,7 @@ from pydantic import (
 from enterprise_sim.core.config.access import AccessConfig
 from enterprise_sim.core.config.caveats import CaveatsConfig
 from enterprise_sim.core.config.concurrency import ConcurrencyConfig
+from enterprise_sim.core.config.dense import DenseDuplicatesConfig
 from enterprise_sim.core.config.diversity import (
     ChatConfig,
     CodeConfig,
@@ -343,6 +344,10 @@ class WorldConfig(_Frozen):
     concurrency: ConcurrencyConfig = Field(
         default_factory=ConcurrencyConfig,
         description="Concurrent days: two teams' same-hours work around a mid-day fact change.",
+    )
+    dense_duplicates: DenseDuplicatesConfig = Field(
+        default_factory=DenseDuplicatesConfig,
+        description="Superseded values repeated by many near-duplicate notes before a correction.",
     )
     caveats: CaveatsConfig = Field(
         default_factory=CaveatsConfig,

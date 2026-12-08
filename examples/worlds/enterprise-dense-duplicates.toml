@@ -1,0 +1,78 @@
+# Benchmark world: superseded values repeated by dense near-duplicate notes.
+#
+# The enterprise-sprawl company and window, with a higher change rate and [dense_duplicates]:
+# 16 superseded values repeated by 10 near-duplicate notes, 6 by 50 and 2 by 200, each
+# corrected later by its owner team. One correction per tier is formal (it states the old
+# value); the rest are informal (only the new value). For ranking a later correction
+# among many copies of the value it replaces.
+#
+#   enterprise-sim world create examples/worlds/enterprise-dense-duplicates.toml
+seed = 118
+worlds_root = "worlds"
+
+[company]
+name = "Meridian Holdings"
+vertical = "software"
+size = "enterprise"
+description = "A diversified software and services group with a retail arm."
+
+[simulation]
+period_start = 2026-01-05
+period_end = 2026-06-26
+
+[model]
+backend = "anthropic_api"
+name = "claude-haiku-4-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "engineering"
+[[departments]]
+archetype = "data_engineering"
+[[departments]]
+archetype = "data_analytics"
+[[departments]]
+archetype = "security"
+[[departments]]
+archetype = "finance"
+[[departments]]
+archetype = "people_ops"
+[[departments]]
+archetype = "support"
+[[departments]]
+archetype = "sales"
+[[departments]]
+archetype = "marketing"
+[[departments]]
+archetype = "legal"
+[[departments]]
+archetype = "retail"
+
+[org]
+squads_per_team = "1..3"
+turnover_rate = 0.12
+transfer_rate = 0.08
+
+[facts]
+per_project = 8
+change_rate = 0.9
+stale_rate = 0.15
+conflict_rate = 0.05
+cross_team = 0.9
+cross_team_stale_boost = 2.5
+
+[messiness]
+typo_rate = 0.008
+alias_rate = 0.2
+date_format_mix = 0.25
+duplicate_rate = 0.05
+filler_rate = 0.1
+
+[data]
+scenarios = ["sales_pipeline", "support_ops"]
+scale_factor = 1.0
+iterations = 2
+
+[dense_duplicates]
+tiers = { 10 = 16, 50 = 6, 200 = 2 }
+formal_per_tier = 1
