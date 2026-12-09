@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -123,6 +125,9 @@ class ResponseCache:
         assert self._dir is not None
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._path(key)
-        tmp = path.with_suffix(".json.tmp")
+        # one temporary file per writer: two renders that make the same request at once
+        # (identical prompts in two scenarios) each write their own and the last rename
+        # wins; with a shared name the second rename finds the file already moved
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(completion.to_dict(), sort_keys=True, indent=2))
         tmp.replace(path)  # atomic on POSIX so a reader never sees a half-written file
