@@ -58,6 +58,7 @@ PINNED = {
     "worlds/enterprise-sprawl.toml": "meridian-holdings-8ea3a90f92f0",
     "worlds/enterprise-dense-duplicates.toml": "meridian-holdings-848ed102b129",
     "worlds/startup-long-horizon.toml": "fennel-robotics-506abcb1dc54",
+    "worlds/pilot-slack-team.toml": "kestrel-works-55cc5cea2aea",
 }
 
 

@@ -88,9 +88,13 @@ class ProducerContext:
     #: ``[chat] rate`` and the world seed that picks which documents get a thread.
     chat_rate: float = 0.0
     seed: int = 0
+    #: ``[pilot] slack_only``: every deliverable is its channel thread, never a document.
+    slack_only: bool = False
 
     def wants_chat(self, event_id: str) -> bool:
         """Whether the document of ``event_id`` also gets a chat thread (seeded)."""
+        if self.slack_only:
+            return True
         if self.chat_rate <= 0:
             return False
         digest = hashlib.sha256(f"chat\x00{self.seed}\x00{event_id}".encode()).hexdigest()

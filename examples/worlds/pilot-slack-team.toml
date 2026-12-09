@@ -1,0 +1,69 @@
+# Benchmark world: a Slack-only team with a committed spec repository.
+#
+# One engineering department that decides in Slack and records its decisions in a
+# committed spec repository ([pilot]): every deliverable is a channel thread (no
+# documents), each project commits AGENTS.md and ADRs with a commit log, and nine
+# channel messages contradict an ADR. Three are mistaken (the owner replies that the
+# ADR stands), three update the spec (the owner agrees and a superseding ADR is
+# committed), and three are intentionally distinct (outside the ADR's scope). The
+# knowledge layer's contradictions[] states each pair, its class and its resolution.
+#
+#   enterprise-sim world create examples/worlds/pilot-slack-team.toml
+seed = 119
+worlds_root = "worlds"
+
+[company]
+name = "Kestrel Works"
+vertical = "software"
+size = "medium"
+description = "A developer-platform company whose engineering team plans in Slack."
+
+[simulation]
+period_start = 2026-01-05
+period_end = 2026-03-27
+
+[model]
+backend = "anthropic_api"
+name = "claude-haiku-4-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "engineering"
+
+[org]
+squads_per_team = "2..3"
+
+[[projects]]
+name = "Build Cache"
+description = "A shared remote build cache for every service."
+department = "engineering"
+
+[[projects]]
+name = "Billing API"
+description = "The public billing API and its usage meter."
+department = "engineering"
+
+[[projects]]
+name = "Search Service"
+description = "Full-text search over customer workspaces."
+department = "engineering"
+
+[[projects]]
+name = "Auth Gateway"
+description = "Single sign-on and session tokens for every product."
+department = "engineering"
+
+[facts]
+per_project = 8
+change_rate = 0.2
+stale_rate = 0.1
+conflict_rate = 0.0
+
+[messiness]
+typo_rate = 0.005
+alias_rate = 0.1
+
+[pilot]
+slack_only = true
+spec_repo = true
+contradictions = 9

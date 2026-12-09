@@ -45,6 +45,7 @@ from enterprise_sim.core.config.diversity import (
 )
 from enterprise_sim.core.config.isolation import IsolationConfig
 from enterprise_sim.core.config.ladder import LadderConfig
+from enterprise_sim.core.config.pilot import PilotConfig
 
 
 class _Frozen(BaseModel):
@@ -348,6 +349,10 @@ class WorldConfig(_Frozen):
     dense_duplicates: DenseDuplicatesConfig = Field(
         default_factory=DenseDuplicatesConfig,
         description="Superseded values repeated by many near-duplicate notes before a correction.",
+    )
+    pilot: PilotConfig = Field(
+        default_factory=PilotConfig,
+        description="A team that decides in chat and records decisions in a spec repository.",
     )
     caveats: CaveatsConfig = Field(
         default_factory=CaveatsConfig,

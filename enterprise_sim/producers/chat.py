@@ -89,10 +89,13 @@ class ChatProducer:
         channel = f"#{(department or 'team').replace('_', '-')}"
         topic = str(event.payload.get("topic") or event.payload.get("intent") or kind)
 
+        # a Slack-only team ([pilot] slack_only) has no document to announce: the
+        # thread is the work itself
+        title = f"{kind.replace('_', ' ')} discussed" if ctx.slack_only else None
         brief = "\n".join(
             [
                 f"Task: write the body of a chat message in {channel}.",
-                f"Title: {kind.replace('_', ' ')} posted.",
+                f"Title: {title or kind.replace('_', ' ') + ' posted'}.",
                 f"Date: {event.timestamp.date().isoformat()}.",
                 f"Topic: {topic}.",
                 f"Authored by: {authors[0]}.",
@@ -102,7 +105,12 @@ class ChatProducer:
         )
         system = (
             "You write one short, informal team-chat message (one or two sentences) "
-            "announcing a document to colleagues. Refer only to roster names."
+            + (
+                "opening a discussion with colleagues. "
+                if ctx.slack_only
+                else "announcing a document to colleagues. "
+            )
+            + "Refer only to roster names."
         )
         result = client.generate_content(assemble_prompt(system=system, brief=brief))
         root_text = " ".join(result.content.split())

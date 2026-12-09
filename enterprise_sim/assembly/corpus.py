@@ -42,6 +42,7 @@ from typing import Any, Protocol, runtime_checkable
 from enterprise_sim.assembly.agent_sessions import build_sessions
 from enterprise_sim.assembly.code_repo import build_repositories
 from enterprise_sim.assembly.messy_docs import apply_document_messiness
+from enterprise_sim.assembly.spec_repo import SpecLayout, build_spec_repos, spec_layout
 from enterprise_sim.assembly.views import document_view
 from enterprise_sim.authoring.lowering import lower_playbook
 from enterprise_sim.authoring.sdk import Playbook as SdkPlaybook
@@ -64,6 +65,11 @@ from enterprise_sim.facts import (
     attach,
     build_ledger,
     ledger_graph,
+)
+from enterprise_sim.facts.contradiction import (
+    Contradiction,
+    contradiction_threads,
+    plan_contradictions,
 )
 from enterprise_sim.jobs.control import RunControl, RunPaused
 from enterprise_sim.jobs.progress import NullSink, ProgressEvent, ProgressSink
@@ -275,6 +281,7 @@ def build_corpus(
                     else None,
                     chat_rate=config.chat.rate,
                     seed=config.seed,
+                    slack_only=config.pilot.slack_only,
                 ),
             )
         )
@@ -327,19 +334,12 @@ def build_corpus(
     if ledger and config.dense_duplicates.tiers:
         # dense near-duplicates (facts.dense): an old value repeated by many notes
         # before a later correction, never on another planter's fact or a closed project
-        from enterprise_sim.exporters.access import restricted_projects
         from enterprise_sim.facts.dense import plan_dense
 
         taken = frozenset(
             str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
         )
-        projects: dict[str, dict[str, Any]] = {
-            n.id: {"type": "Project", "props": dict(n.props)}
-            for n in world.nodes_by_type("Project")
-        }
-        closed = restricted_projects(projects, {"access": config.access.model_dump()}) | {
-            pid for pid, n in projects.items() if n["props"].get("walled")
-        }
+        closed = _closed_projects(world, config)
         dense = plan_dense(
             world,
             ledger,
@@ -348,9 +348,29 @@ def build_corpus(
             start=datetime.combine(config.simulation.period_start, datetime.min.time()),
             end=datetime.combine(config.simulation.period_end, datetime.max.time()),
             avoid=taken,
-            closed=frozenset(closed),
+            closed=closed,
         )
         _journal_planted(dense, plans, journal)
+    spec_layout_: SpecLayout | None = None
+    pairs: list[Contradiction] = []
+    if ledger and config.pilot.spec_repo:
+        # a committed spec repository ([pilot]), and channel messages that contradict it
+        # (facts.contradiction), planned before the KG is written: an update_spec pair
+        # adds a fact version that later documents state
+        spec_layout_ = spec_layout(world, ledger, seed=config.seed, start=_window(config)[0])
+        pairs = plan_contradictions(
+            world,
+            ledger,
+            spec_layout_,
+            config.pilot.contradictions,
+            seed=config.seed,
+            start=_window(config)[0],
+            end=_window(config)[1],
+            avoid=frozenset(
+                str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
+            ),
+            closed=_closed_projects(world, config),
+        )
     if ledger:
         ledger_graph(world, ledger)
         people_of = _people_by_department(world)
@@ -426,6 +446,11 @@ def build_corpus(
             )
             apply_to_world(world, sessions)
             artifacts.extend(sessions)
+    if ledger and spec_layout_ is not None:
+        specs = build_spec_repos(world, ledger, spec_layout_, start=_window(config)[0])
+        specs += contradiction_threads(world, ledger, pairs)
+        apply_to_world(world, specs)
+        artifacts.extend(specs)
     if ledger:
         by_id = {event.id: event for event in journal.ordered()}
         for artifact in artifacts:
@@ -461,7 +486,7 @@ def _deliverable_count(journal: EventJournal, ctx: ProducerContext | None = None
     estimate equal to the artifact count the run actually produces.
     """
     return sum(
-        len(_producers_for(event.deliverable.kind, ctx.formats if ctx else ()))
+        len(_document_producers(event.deliverable.kind, ctx))
         + (1 if ctx is not None and ctx.wants_chat(event.id) else 0)
         for event in journal.ordered()
         if event.deliverable is not None
@@ -644,6 +669,26 @@ def _owner_restricted(world: World, config: WorldConfig) -> dict[str, frozenset[
     }
 
 
+def _window(config: WorldConfig) -> tuple[datetime, datetime]:
+    """The simulation window as times: its first day's start, its last day's end."""
+    return (
+        datetime.combine(config.simulation.period_start, datetime.min.time()),
+        datetime.combine(config.simulation.period_end, datetime.max.time()),
+    )
+
+
+def _closed_projects(world: World, config: WorldConfig) -> frozenset[str]:
+    """Restricted (``[access]``) and walled projects: a planter writes no open note in them."""
+    from enterprise_sim.exporters.access import restricted_projects
+
+    projects: dict[str, dict[str, Any]] = {
+        n.id: {"type": "Project", "props": dict(n.props)} for n in world.nodes_by_type("Project")
+    }
+    restricted = restricted_projects(projects, {"access": config.access.model_dump()})
+    walled = {pid for pid, n in projects.items() if n["props"].get("walled")}
+    return frozenset(restricted | walled)
+
+
 def _journal_planted(
     events: list[Event], plans: list[_ScenarioPlan], journal: EventJournal
 ) -> None:
@@ -701,6 +746,13 @@ def _producers_for(kind: str, overrides: tuple[tuple[str, str], ...] = ()) -> li
     return [_PRODUCERS[name] for name in _BINDING.producer_names(kind)]
 
 
+def _document_producers(kind: str, ctx: ProducerContext | None) -> list[_Producer]:
+    """The producers of a deliverable's documents: none for a Slack-only team."""
+    if ctx is not None and ctx.slack_only:
+        return []
+    return _producers_for(kind, ctx.formats if ctx else ())
+
+
 def _render_scenario(
     world: World,
     journal: EventJournal,
@@ -740,7 +792,7 @@ def _render_scenario(
         if control is not None and control.should_pause():
             raise RunPaused()
         view = document_view(world, event)
-        producers = _producers_for(event.deliverable.kind, ctx.formats)
+        producers = _document_producers(event.deliverable.kind, ctx)
         produced = [producer.produce(event, view, client, ctx) for producer in producers]
         if ctx.wants_chat(event.id):
             produced.append(_CHAT.produce(event, view, client, ctx))

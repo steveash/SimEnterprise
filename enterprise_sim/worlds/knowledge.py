@@ -22,6 +22,8 @@ already exported, live-prose ones included, with no model call.
   and every announcement is an informal update (it writes only the new value, from
   the ledger); true otherwise, also when nothing announces it, so a change is never
   declared informal without an announcement that is;
+* **contradictions** (a world with ``[pilot] contradictions``): each channel message that
+  contradicts a committed ADR, its class and how its owner resolved it (contradiction_layer);
 * **misleading**: every document stating a superseded value as current (``stale``),
   a value that was never true (``conflicting``), or a near-copy of another document
   (``near_duplicate``), with the item each misleads about.
@@ -591,6 +593,12 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         layer["caveats"] = caveats
     if corrections:  # a value corrected after someone used it (correction_layer)
         layer["corrections"] = corrections
+    from enterprise_sim.worlds.contradiction_layer import contradiction_entries
+
+    contradictions = contradiction_entries(ex, by_id)
+    if contradictions:  # a channel message against a committed spec; only such worlds
+        layer["contradictions"] = contradictions
+        counts["contradictions"] = len(contradictions)
     from enterprise_sim.worlds.roster_layer import roster_entries, settings_entry
     from enterprise_sim.worlds.statement_layer import STATEMENTS_COMPLETE, statement_entries
 
@@ -667,6 +675,8 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
         problems.append("the caveats are not the caveats of this export")
     if layer.get("corrections") != fresh.get("corrections"):
         problems.append("the corrections are not the corrections of this export")
+    if layer.get("contradictions") != fresh.get("contradictions"):
+        problems.append("the contradictions are not the contradictions of this export")
     for key in ("roster", "settings", "statements_complete"):
         if layer.get(key) != fresh.get(key):
             problems.append(f"the {key} is not the {key} of this export")
