@@ -198,3 +198,29 @@ def test_the_section_at_its_default_is_not_in_the_stored_config() -> None:
 def test_out_of_range_tiers_are_refused(tiers: dict[int, int]) -> None:
     with pytest.raises(ValidationError):
         DenseDuplicatesConfig(tiers=tiers)
+
+
+def test_every_supersession_declares_whether_it_states_the_old_value(export: Path) -> None:
+    """``states_old`` is false exactly for the informal corrections the ledger wrote,
+    and the check refuses a flipped value."""
+    layer = _layer(export)
+    supersessions = layer["supersessions"]
+    assert supersessions
+    assert all(isinstance(s["states_old"], bool) for s in supersessions)
+    informal = {f"{p['fact']}@v{p['version']}" for p in _picks(export) if not p["formal"]}
+    assert informal  # the fixture has informal corrections
+    assert {s["old"] for s in supersessions if not s["states_old"]} == informal
+    # and by the gold graph: false exactly when every announcing update is informal
+    edges = _jsonl(export / "kg" / "edges.jsonl")
+    copies = {e["src"] for e in edges if e["type"] == "duplicate_of"}
+    flags: dict[str, list[bool]] = defaultdict(list)
+    for e in edges:
+        p = e["props"]
+        if e["type"] == "asserts" and p.get("stance") == "update" and e["src"] not in copies:
+            flags[f"{e['dst']}@v{p['stated_version']}"].append(p.get("informal") is True)
+    for s in supersessions:
+        assert s["states_old"] == (not (flags[s["new"]] and all(flags[s["new"]]))), s["new"]
+    flipped = json.loads(json.dumps(layer))
+    entry = next(s for s in flipped["supersessions"] if not s["states_old"])
+    entry["states_old"] = True
+    assert any("supersessions" in p for p in check_layer(export, flipped))

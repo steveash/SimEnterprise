@@ -185,6 +185,12 @@ def test_every_date_in_a_document_or_record_is_explained(export: Path) -> None:
     assert not unexplained, unexplained[:5]
 
 
+def test_a_world_without_informal_corrections_states_every_old_value(export: Path) -> None:
+    supersessions = _layer(export)["supersessions"]
+    assert supersessions
+    assert all(s["states_old"] is True for s in supersessions)
+
+
 def test_the_check_refuses_edited_statements(export: Path) -> None:
     layer = json.loads(json.dumps(_layer(export)))
     item = next(i for i in layer["items"] if i["statements"])

@@ -17,8 +17,11 @@ already exported, live-prose ones included, with no model call.
 * **carriers**: every document whose gold ``asserts`` edge states the version as
   true (current, an update, or hedged), with whether the value's token is in its
   exported text (``verbatim``; a typo can drop it);
-* **supersessions**: each change of a fact, old item, new item, effective time and
-  the documents that announced it;
+* **supersessions**: each change of a fact, old item, new item, effective time, the
+  documents that announced it, and ``states_old``: false exactly when it is announced
+  and every announcement is an informal update (it writes only the new value, from
+  the ledger); true otherwise, also when nothing announces it, so a change is never
+  declared informal without an announcement that is;
 * **misleading**: every document stating a superseded value as current (``stale``),
   a value that was never true (``conflicting``), or a near-copy of another document
   (``near_duplicate``), with the item each misleads about.
@@ -412,6 +415,7 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
         carriers: dict[int, list[dict[str, Any]]] = {}
         holders: dict[int, dict[str, str]] = {}
         announced: dict[int, list[str]] = {}
+        informal: dict[int, list[bool]] = {}  # per announcement: states only the new value
         retracted_in: dict[int, list[str]] = {}
         value_of = {int(v["version"]): str(v["value"]) for v in history}
         # A retraction document ("it was never B; it is A") states A, the restored
@@ -445,6 +449,7 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                         mine[person] = role
                 if stance == "update":
                     announced.setdefault(number, []).append(path)
+                    informal.setdefault(number, []).append(sp.get("informal") is True)
             elif stance in _TRUE or (stance == "retraction" and is_copy):
                 continue  # a near-copy's restatement: listed as a near_duplicate only
             elif stance == "retraction":
@@ -522,6 +527,8 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
                         "new": _item_id(fact_id, number),
                         "effective": version.get("valid_from"),
                         "announced_in": sorted(announced.get(number, ())),
+                        # false only when announced and every announcement is informal
+                        "states_old": not (informal.get(number) and all(informal[number])),
                     }
                 )
 
@@ -669,6 +676,8 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
             problems.append(f"{item_id}: its caveats are not this export's")
         if item.get("statements") != fresh_items.get(item_id, {}).get("statements"):
             problems.append(f"{item_id}: its statements are not this export's")
+    if layer.get("supersessions") != fresh.get("supersessions"):
+        problems.append("the supersessions are not the supersessions of this export")
     for entry in layer.get("supersessions", ()):
         if entry["old"] not in items or entry["new"] not in items:
             problems.append(f"supersession {entry['old']} -> {entry['new']} names a missing item")
