@@ -175,6 +175,9 @@ class Ledger:
     facts: dict[str, FactRecord] = field(default_factory=dict)
     by_project: dict[str, list[str]] = field(default_factory=dict)
     depends_on: dict[str, list[str]] = field(default_factory=dict)
+    #: facts that only their planter states (facts.thread_facts): no deliverable's
+    #: assertions draw them, as the project's own or as a cited dependency's
+    held: set[str] = field(default_factory=set)
 
     def __bool__(self) -> bool:
         return bool(self.facts)
@@ -477,12 +480,12 @@ def _distractor(rng: random.Random, record: FactRecord, ctx: Context, true: Vers
 def _pool(ledger: Ledger, project: str | None) -> list[tuple[str, bool]]:
     if project is None:
         return []
-    own = [(f, False) for f in ledger.by_project.get(project, [])]
+    own = [(f, False) for f in ledger.by_project.get(project, []) if f not in ledger.held]
     cited = [
         (f, True)
         for dep in ledger.depends_on.get(project, [])
         for f in ledger.by_project.get(dep, [])
-        if ledger.facts[f].attribute.name in _CITED
+        if ledger.facts[f].attribute.name in _CITED and f not in ledger.held
     ]
     return own + cited
 
@@ -680,6 +683,8 @@ def ledger_graph(world: World, ledger: Ledger) -> None:
                     "label": record.attribute.label,
                     "question": record.attribute.question.format(subject=record.subject_name),
                     "versions": len(record.versions),
+                    # only its planter states it (facts.thread_facts): no registry row
+                    **({"held": True} if record.id in ledger.held else {}),
                 },
                 aliases=[],
             )

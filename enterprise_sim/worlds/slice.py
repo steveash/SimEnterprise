@@ -793,7 +793,10 @@ def project_registry(world_dir: Path | str, project: str) -> list[dict[str, str]
     facts = {
         i: n
         for i, n in nodes.items()
-        if n["type"] == "Fact" and n["props"].get("subject") == project
+        if n["type"] == "Fact"
+        and n["props"].get("subject") == project
+        # a held fact (facts.thread_facts) is decided in one chat reply and recorded nowhere
+        and not n["props"].get("held")
     }
     rows: list[dict[str, str]] = []
     for node in nodes.values():

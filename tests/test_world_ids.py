@@ -59,6 +59,7 @@ PINNED = {
     "worlds/enterprise-dense-duplicates.toml": "meridian-holdings-848ed102b129",
     "worlds/startup-long-horizon.toml": "fennel-robotics-506abcb1dc54",
     "worlds/pilot-slack-team.toml": "kestrel-works-55cc5cea2aea",
+    "worlds/slack-thread-decisions.toml": "plover-systems-e1574a5fdd6a",
 }
 
 

@@ -106,6 +106,8 @@ def spec_layout(world: World, ledger: Ledger, *, seed: int, start: datetime) -> 
             continue
         adrs: list[Adr] = []
         for fact_id in sorted(fact_ids, key=lambda f: ledger.facts[f].attribute.name):
+            if fact_id in ledger.held:  # stated only by its planter (facts.thread_facts)
+                continue
             record = ledger.facts[fact_id]
             attr = record.attribute
             if attr.kind not in _KINDS or not attr.draw.__qualname__.startswith("_choice"):

@@ -46,6 +46,7 @@ from enterprise_sim.core.config.diversity import (
 from enterprise_sim.core.config.isolation import IsolationConfig
 from enterprise_sim.core.config.ladder import LadderConfig
 from enterprise_sim.core.config.pilot import PilotConfig
+from enterprise_sim.core.config.thread_facts import ThreadFactsConfig
 
 
 class _Frozen(BaseModel):
@@ -353,6 +354,10 @@ class WorldConfig(_Frozen):
     pilot: PilotConfig = Field(
         default_factory=PilotConfig,
         description="A team that decides in chat and records decisions in a spec repository.",
+    )
+    thread_facts: ThreadFactsConfig = Field(
+        default_factory=ThreadFactsConfig,
+        description="Deciding facts stated only in a second member's reply in a thread.",
     )
     caveats: CaveatsConfig = Field(
         default_factory=CaveatsConfig,

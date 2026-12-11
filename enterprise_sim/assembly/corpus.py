@@ -71,6 +71,11 @@ from enterprise_sim.facts.contradiction import (
     contradiction_threads,
     plan_contradictions,
 )
+from enterprise_sim.facts.thread_facts import (
+    ThreadFact,
+    plan_thread_facts,
+    thread_artifacts,
+)
 from enterprise_sim.jobs.control import RunControl, RunPaused
 from enterprise_sim.jobs.progress import NullSink, ProgressEvent, ProgressSink
 from enterprise_sim.producers.artifact import ProducedArtifact, apply_to_world
@@ -351,6 +356,22 @@ def build_corpus(
             closed=closed,
         )
         _journal_planted(dense, plans, journal)
+    held_threads: list[ThreadFact] = []
+    if ledger and config.thread_facts.count:
+        # deciding facts stated only in an owner's reply in a member's thread
+        # (facts.thread_facts), held before the spec layout and the assertions draw facts
+        held_threads = plan_thread_facts(
+            world,
+            ledger,
+            config.thread_facts.count,
+            seed=config.seed,
+            start=_window(config)[0],
+            end=_window(config)[1],
+            avoid=frozenset(
+                str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
+            ),
+            closed=_closed_projects(world, config),
+        )
     spec_layout_: SpecLayout | None = None
     pairs: list[Contradiction] = []
     if ledger and config.pilot.spec_repo:
@@ -451,6 +472,10 @@ def build_corpus(
         specs += contradiction_threads(world, ledger, pairs)
         apply_to_world(world, specs)
         artifacts.extend(specs)
+    if ledger and held_threads:
+        threads = thread_artifacts(world, ledger, held_threads)
+        apply_to_world(world, threads)
+        artifacts.extend(threads)
     if ledger:
         by_id = {event.id: event for event in journal.ordered()}
         for artifact in artifacts:
