@@ -60,6 +60,7 @@ PINNED = {
     "worlds/startup-long-horizon.toml": "fennel-robotics-506abcb1dc54",
     "worlds/pilot-slack-team.toml": "kestrel-works-55cc5cea2aea",
     "worlds/slack-thread-decisions.toml": "plover-systems-e1574a5fdd6a",
+    "worlds/slack-window-reuse.toml": "marten-software-2b979f3bb556",
 }
 
 

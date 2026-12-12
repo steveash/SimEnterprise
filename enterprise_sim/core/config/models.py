@@ -47,6 +47,7 @@ from enterprise_sim.core.config.isolation import IsolationConfig
 from enterprise_sim.core.config.ladder import LadderConfig
 from enterprise_sim.core.config.pilot import PilotConfig
 from enterprise_sim.core.config.thread_facts import ThreadFactsConfig
+from enterprise_sim.core.config.window_reuse import WindowReuseConfig
 
 
 class _Frozen(BaseModel):
@@ -358,6 +359,10 @@ class WorldConfig(_Frozen):
     thread_facts: ThreadFactsConfig = Field(
         default_factory=ThreadFactsConfig,
         description="Deciding facts stated only in a second member's reply in a thread.",
+    )
+    window_reuse: WindowReuseConfig = Field(
+        default_factory=WindowReuseConfig,
+        description="A Slack window reused in a note, its later version and a sourced answer.",
     )
     caveats: CaveatsConfig = Field(
         default_factory=CaveatsConfig,

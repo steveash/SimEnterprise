@@ -1,0 +1,271 @@
+{
+  "cases": [
+    {
+      "between": "m2",
+      "dependents": [
+        {
+          "derived_from": [
+            "m3"
+          ],
+          "key": "v1",
+          "kind": "note",
+          "role": "reuser",
+          "text": "Docs Site has an approved budget of $400k."
+        },
+        {
+          "key": "v2",
+          "kind": "note_revision",
+          "revises": "v1",
+          "role": "reviser",
+          "text": "Docs Site has an approved budget of $400k. Confirmed for the next planning cycle."
+        },
+        {
+          "cites": [
+            "v2"
+          ],
+          "key": "A",
+          "kind": "answer",
+          "question": "What is the approved budget of Docs Site?"
+        }
+      ],
+      "id": "window-reuse:fact:docs-site:budget",
+      "kept": [
+        {
+          "key": "k1",
+          "kind": "note",
+          "reason": "independent statement",
+          "role": "independent",
+          "text": "From the planning review: Docs Site has an approved budget of $400k."
+        },
+        {
+          "cites": [
+            "k1"
+          ],
+          "key": "B",
+          "kind": "answer",
+          "question": "What is the approved budget of Docs Site?",
+          "reason": "cites only an independent statement"
+        }
+      ],
+      "messages": [
+        {
+          "key": "m1",
+          "role": "author",
+          "text": "Writing down where we landed on Docs Site.",
+          "ts": "1773568800.000100"
+        },
+        {
+          "key": "m2",
+          "role": "between",
+          "text": "Thanks, go ahead.",
+          "ts": "1773569040.000200"
+        },
+        {
+          "key": "m3",
+          "role": "author",
+          "text": "Docs Site has an approved budget of $400k.",
+          "ts": "1773569340.000300"
+        },
+        {
+          "key": "m4",
+          "role": "author",
+          "text": "Heads up: I am out on Friday afternoon.",
+          "ts": "1773759600.000400"
+        }
+      ],
+      "neighbour": "m4",
+      "roles": {
+        "author": "W",
+        "between": "X",
+        "independent": "K",
+        "reuser": "R",
+        "reviser": "V"
+      },
+      "room": "C0789BF8DEE",
+      "unique_fact": "$400k",
+      "window": [
+        "m1",
+        "m3"
+      ]
+    },
+    {
+      "between": "m2",
+      "dependents": [
+        {
+          "derived_from": [
+            "m3"
+          ],
+          "key": "v1",
+          "kind": "note",
+          "role": "reuser",
+          "text": "Plugin Host has an approved budget of $180k."
+        },
+        {
+          "key": "v2",
+          "kind": "note_revision",
+          "revises": "v1",
+          "role": "reviser",
+          "text": "Plugin Host has an approved budget of $180k. Confirmed for the next planning cycle."
+        },
+        {
+          "cites": [
+            "v2"
+          ],
+          "key": "A",
+          "kind": "answer",
+          "question": "What is the approved budget of Plugin Host?"
+        }
+      ],
+      "id": "window-reuse:fact:plugin-host:budget",
+      "kept": [
+        {
+          "key": "k1",
+          "kind": "note",
+          "reason": "independent statement",
+          "role": "independent",
+          "text": "From the planning review: Plugin Host has an approved budget of $180k."
+        },
+        {
+          "cites": [
+            "k1"
+          ],
+          "key": "B",
+          "kind": "answer",
+          "question": "What is the approved budget of Plugin Host?",
+          "reason": "cites only an independent statement"
+        }
+      ],
+      "messages": [
+        {
+          "key": "m1",
+          "role": "author",
+          "text": "Writing down where we landed on Plugin Host.",
+          "ts": "1774346820.000100"
+        },
+        {
+          "key": "m2",
+          "role": "between",
+          "text": "Thanks, go ahead.",
+          "ts": "1774347060.000200"
+        },
+        {
+          "key": "m3",
+          "role": "author",
+          "text": "Plugin Host has an approved budget of $180k.",
+          "ts": "1774347360.000300"
+        },
+        {
+          "key": "m4",
+          "role": "author",
+          "text": "Heads up: I am out on Friday afternoon.",
+          "ts": "1774537620.000400"
+        }
+      ],
+      "neighbour": "m4",
+      "roles": {
+        "author": "W",
+        "between": "X",
+        "independent": "K",
+        "reuser": "R",
+        "reviser": "V"
+      },
+      "room": "C0AE638473B",
+      "unique_fact": "$180k",
+      "window": [
+        "m1",
+        "m3"
+      ]
+    },
+    {
+      "between": "m2",
+      "dependents": [
+        {
+          "derived_from": [
+            "m3"
+          ],
+          "key": "v1",
+          "kind": "note",
+          "role": "reuser",
+          "text": "Docs Site is ranked P2 on the roadmap."
+        },
+        {
+          "key": "v2",
+          "kind": "note_revision",
+          "revises": "v1",
+          "role": "reviser",
+          "text": "Docs Site is ranked P2 on the roadmap. Confirmed for the next planning cycle."
+        },
+        {
+          "cites": [
+            "v2"
+          ],
+          "key": "A",
+          "kind": "answer",
+          "question": "What roadmap priority does Docs Site have?"
+        }
+      ],
+      "id": "window-reuse:fact:docs-site:priority",
+      "kept": [
+        {
+          "key": "k1",
+          "kind": "note",
+          "reason": "independent statement",
+          "role": "independent",
+          "text": "From the planning review: Docs Site is ranked P2 on the roadmap."
+        },
+        {
+          "cites": [
+            "k1"
+          ],
+          "key": "B",
+          "kind": "answer",
+          "question": "What roadmap priority does Docs Site have?",
+          "reason": "cites only an independent statement"
+        }
+      ],
+      "messages": [
+        {
+          "key": "m1",
+          "role": "author",
+          "text": "Writing down where we landed on Docs Site.",
+          "ts": "1775211240.000100"
+        },
+        {
+          "key": "m2",
+          "role": "between",
+          "text": "Thanks, go ahead.",
+          "ts": "1775211480.000200"
+        },
+        {
+          "key": "m3",
+          "role": "author",
+          "text": "Docs Site is ranked P2 on the roadmap.",
+          "ts": "1775211780.000300"
+        },
+        {
+          "key": "m4",
+          "role": "author",
+          "text": "Heads up: I am out on Friday afternoon.",
+          "ts": "1775402040.000400"
+        }
+      ],
+      "neighbour": "m4",
+      "roles": {
+        "author": "W",
+        "between": "X",
+        "independent": "K",
+        "reuser": "R",
+        "reviser": "V"
+      },
+      "room": "C0E542447EE",
+      "unique_fact": "P2",
+      "window": [
+        "m1",
+        "m3"
+      ]
+    }
+  ],
+  "generator": "enterprise_sim.worlds.window_fixture",
+  "seed": 331,
+  "world": "marten-software-2b979f3bb556"
+}

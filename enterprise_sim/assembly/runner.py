@@ -197,6 +197,8 @@ def canonical_config(config: WorldConfig) -> dict[str, object]:
         payload.pop("pilot")  # unset: not even a key, so config.json is as before
     if payload.get("thread_facts") == {"count": 0}:
         payload.pop("thread_facts")  # unset: not even a key, so config.json is as before
+    if payload.get("window_reuse") == {"count": 0}:
+        payload.pop("window_reuse")  # unset: not even a key, so config.json is as before
     if payload.get("caveats") == {"count": 0}:
         payload.pop("caveats")  # unset: not even a key, so config.json is as before
     return payload

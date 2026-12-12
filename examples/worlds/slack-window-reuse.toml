@@ -1,0 +1,72 @@
+# Benchmark world: a Slack window reused in a note, its later version and a sourced answer.
+#
+# One engineering department that works in Slack ([pilot] slack_only: every deliverable
+# is a channel thread). In six cases ([window_reuse]), an author posts a window of two
+# messages in a channel, with another member's message between them. A third member's
+# note reuses the window's fact, a later version revises the note, and an answer cites
+# that version: the dependents, derived only from the window. A fourth member states the
+# same value independently, and a second answer cites them: kept. The author's next
+# window, two days later, is untouched. The knowledge layer's windows[] declares the
+# window, its dependents, what is kept and the neighbour, so a forget's preview can be
+# compared against it.
+#
+#   enterprise-sim world create examples/worlds/slack-window-reuse.toml
+seed = 331
+worlds_root = "worlds"
+
+[company]
+name = "Marten Software"
+vertical = "software"
+size = "medium"
+description = "A developer-tools company whose engineers keep their working notes beside Slack."
+
+[simulation]
+period_start = 2026-03-02
+period_end = 2026-05-22
+
+[model]
+backend = "anthropic_api"
+name = "claude-haiku-4-5"
+offline_backend = "synth"
+
+[[departments]]
+archetype = "engineering"
+
+[org]
+squads_per_team = "2..3"
+
+[[projects]]
+name = "Query Planner"
+description = "The query planner and its cost model."
+department = "engineering"
+
+[[projects]]
+name = "Plugin Host"
+description = "The sandbox that runs third-party editor plugins."
+department = "engineering"
+
+[[projects]]
+name = "Sync Engine"
+description = "Offline sync for every client."
+department = "engineering"
+
+[[projects]]
+name = "Docs Site"
+description = "The public documentation site and its search."
+department = "engineering"
+
+[facts]
+per_project = 8
+change_rate = 0.2
+stale_rate = 0.1
+conflict_rate = 0.0
+
+[messiness]
+typo_rate = 0.005
+alias_rate = 0.1
+
+[pilot]
+slack_only = true
+
+[window_reuse]
+count = 6

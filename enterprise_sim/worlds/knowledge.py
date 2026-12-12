@@ -26,6 +26,9 @@ already exported, live-prose ones included, with no model call.
   contradicts a committed ADR, its class and how its owner resolved it (contradiction_layer);
 * **thread_facts** (a world with ``[thread_facts]``): each deciding fact that only an
   second member's reply in a thread states, its author and its thread (thread_layer);
+* **windows** (a world with ``[window_reuse]``): each Slack window reused downstream, its
+  dependents (derived only from it), what is kept (independent) and its neighbour
+  (window_layer);
 * **misleading**: every document stating a superseded value as current (``stale``),
   a value that was never true (``conflicting``), or a near-copy of another document
   (``near_duplicate``), with the item each misleads about.
@@ -607,6 +610,12 @@ def build_layer(export_dir: Path, *, manifest: dict[str, Any] | None = None) -> 
     if thread_facts:  # a deciding fact stated only in a thread reply; only such worlds
         layer["thread_facts"] = thread_facts
         counts["thread_facts"] = len(thread_facts)
+    from enterprise_sim.worlds.window_layer import window_entries
+
+    windows = window_entries(ex, by_id)
+    if windows:  # a Slack window and everything that depends on it; only such worlds
+        layer["windows"] = windows
+        counts["windows"] = len(windows)
     from enterprise_sim.worlds.roster_layer import roster_entries, settings_entry
     from enterprise_sim.worlds.statement_layer import STATEMENTS_COMPLETE, statement_entries
 
@@ -687,6 +696,8 @@ def check_layer(export_dir: Path, layer: dict[str, Any]) -> list[str]:
         problems.append("the contradictions are not the contradictions of this export")
     if layer.get("thread_facts") != fresh.get("thread_facts"):
         problems.append("the thread_facts are not the thread_facts of this export")
+    if layer.get("windows") != fresh.get("windows"):
+        problems.append("the windows are not the windows of this export")
     for key in ("roster", "settings", "statements_complete"):
         if layer.get(key) != fresh.get(key):
             problems.append(f"the {key} is not the {key} of this export")

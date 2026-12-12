@@ -42,6 +42,7 @@ from enterprise_sim.producers.artifact import ProducedArtifact
 __all__ = [
     "N_THREAD_FACT",
     "ThreadFact",
+    "held_candidates",
     "plan_thread_facts",
     "thread_artifacts",
     "thread_id",
@@ -83,16 +84,7 @@ def plan_thread_facts(
     if count <= 0:
         return []
     rng = random.Random(f"{seed}\x00thread-facts")
-    candidates = [
-        (project, fact_id)
-        for project, fact_ids in sorted(ledger.by_project.items())
-        if project not in closed and world.get_node(project) is not None
-        for fact_id in sorted(fact_ids)
-        if fact_id not in avoid
-        and fact_id not in ledger.held
-        and len(ledger.facts[fact_id].versions) == 1
-        and ledger.facts[fact_id].attribute.name not in _CONFIG_KEYS
-    ]
+    candidates = held_candidates(world, ledger, avoid=avoid, closed=closed)
     rng.shuffle(candidates)
     # spread the threads over the projects: at most an even share each
     share = -(-count // max(1, len({project for project, _ in candidates})))
@@ -157,6 +149,31 @@ def plan_thread_facts(
             )
         )
     return planned
+
+
+def held_candidates(
+    world: World,
+    ledger: Ledger,
+    *,
+    avoid: frozenset[str] = frozenset(),
+    closed: frozenset[str] = frozenset(),
+) -> list[tuple[str, str]]:
+    """``(project, fact)`` pairs a planter may hold, sorted. A fact qualifies when:
+
+    * its project is open and in the world;
+    * no other planter took it, and none holds it yet;
+    * it holds one value over the whole horizon;
+    * no repository file or agent session states it (not a repository config key)."""
+    return [
+        (project, fact_id)
+        for project, fact_ids in sorted(ledger.by_project.items())
+        if project not in closed and world.get_node(project) is not None
+        for fact_id in sorted(fact_ids)
+        if fact_id not in avoid
+        and fact_id not in ledger.held
+        and len(ledger.facts[fact_id].versions) == 1
+        and ledger.facts[fact_id].attribute.name not in _CONFIG_KEYS
+    ]
 
 
 def thread_id(pair: ThreadFact) -> str:

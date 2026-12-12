@@ -76,6 +76,11 @@ from enterprise_sim.facts.thread_facts import (
     plan_thread_facts,
     thread_artifacts,
 )
+from enterprise_sim.facts.window_reuse import (
+    WindowReuse,
+    plan_window_reuse,
+    window_artifacts,
+)
 from enterprise_sim.jobs.control import RunControl, RunPaused
 from enterprise_sim.jobs.progress import NullSink, ProgressEvent, ProgressSink
 from enterprise_sim.producers.artifact import ProducedArtifact, apply_to_world
@@ -372,6 +377,22 @@ def build_corpus(
             ),
             closed=_closed_projects(world, config),
         )
+    reused_windows: list[WindowReuse] = []
+    if ledger and config.window_reuse.count:
+        # a Slack window reused in a note, its later version and a sourced answer, with
+        # every dependent declared (facts.window_reuse); its facts are held, as above
+        reused_windows = plan_window_reuse(
+            world,
+            ledger,
+            config.window_reuse.count,
+            seed=config.seed,
+            start=_window(config)[0],
+            end=_window(config)[1],
+            avoid=frozenset(
+                str(f) for e in journal.ordered() for f in e.payload.get("required_facts", ())
+            ),
+            closed=_closed_projects(world, config),
+        )
     spec_layout_: SpecLayout | None = None
     pairs: list[Contradiction] = []
     if ledger and config.pilot.spec_repo:
@@ -476,6 +497,10 @@ def build_corpus(
         threads = thread_artifacts(world, ledger, held_threads)
         apply_to_world(world, threads)
         artifacts.extend(threads)
+    if ledger and reused_windows:
+        windows = window_artifacts(world, ledger, reused_windows)
+        apply_to_world(world, windows)
+        artifacts.extend(windows)
     if ledger:
         by_id = {event.id: event for event in journal.ordered()}
         for artifact in artifacts:
