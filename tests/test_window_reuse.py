@@ -178,6 +178,7 @@ def test_the_committed_fixture_is_what_the_world_generates(export: Path) -> None
         assert [m["key"] for m in case["messages"]] == ["m1", "m2", "m3", "m4"]
         assert all(re.fullmatch(r"\d{10}\.\d{6}", m["ts"]) for m in case["messages"])
         assert [m["ts"] for m in case["messages"]] == sorted(m["ts"] for m in case["messages"])
+        assert re.fullmatch(r"C0WINDOW[0-9]+", case["room"])  # synthetic, never a real id
         assert [d["key"] for d in case["dependents"]] == ["v1", "v2", "A"]
         assert [k["key"] for k in case["kept"]] == ["k1", "B"]
         assert case["unique_fact"] in case["messages"][2]["text"]

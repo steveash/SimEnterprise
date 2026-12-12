@@ -22,7 +22,6 @@ deterministic: the same export gives the same bytes.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 from datetime import UTC, datetime
@@ -56,7 +55,7 @@ def _chat(path: Path) -> list[dict[str, Any]]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
-def _case(export: Path, entry: dict[str, Any], value: str) -> dict[str, Any]:
+def _case(export: Path, entry: dict[str, Any], value: str, index: int) -> dict[str, Any]:
     window = _chat(export / entry["window"]["path"])
     neighbour = _chat(export / entry["neighbour"]["path"])
     by_part = {d["part"]: d for d in [*entry["dependents"], *entry["kept"]]}
@@ -72,7 +71,9 @@ def _case(export: Path, entry: dict[str, Any], value: str) -> dict[str, Any]:
     def question(part: str) -> str:
         return str(_chat(export / by_part[part]["path"])[0]["text"])
 
-    room = "C0" + hashlib.sha256(entry["id"].encode()).hexdigest()[:9].upper()
+    # a room id in the fixtures' synthetic spelling (C0FIXTURE1 in the Slack payloads):
+    # nothing that reads like a real workspace's channel id
+    room = f"C0WINDOW{index}"
     return {
         "id": entry["id"],
         "room": room,
@@ -127,7 +128,9 @@ def window_fixture(export: Path, cases: int = FIXTURE_CASES) -> dict[str, Any]:
     if len(entries) < cases:
         raise FixtureError(f"{export}: {len(entries)} windows, fewer than {cases}")
     items = {i["id"]: i for i in layer["items"]}
-    out = [_case(export, e, str(items[e["item"]]["value"])) for e in entries]
+    out = [
+        _case(export, e, str(items[e["item"]]["value"]), i) for i, e in enumerate(entries, start=1)
+    ]
     texts = {
         c["id"]: [
             *(m["text"] for m in c["messages"]),

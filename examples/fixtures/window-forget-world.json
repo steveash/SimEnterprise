@@ -81,7 +81,7 @@
         "reuser": "R",
         "reviser": "V"
       },
-      "room": "C0789BF8DEE",
+      "room": "C0WINDOW1",
       "unique_fact": "$400k",
       "window": [
         "m1",
@@ -169,7 +169,7 @@
         "reuser": "R",
         "reviser": "V"
       },
-      "room": "C0AE638473B",
+      "room": "C0WINDOW2",
       "unique_fact": "$180k",
       "window": [
         "m1",
@@ -257,7 +257,7 @@
         "reuser": "R",
         "reviser": "V"
       },
-      "room": "C0E542447EE",
+      "room": "C0WINDOW3",
       "unique_fact": "P2",
       "window": [
         "m1",
