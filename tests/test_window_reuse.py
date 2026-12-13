@@ -183,6 +183,9 @@ def test_the_committed_fixture_is_what_the_world_generates(export: Path) -> None
         assert [k["key"] for k in case["kept"]] == ["k1", "B"]
         assert case["unique_fact"] in case["messages"][2]["text"]
         assert all(case["unique_fact"] not in case["messages"][i]["text"] for i in (0, 1, 3))
+        assert case["close_after"] == case["window"][-1]  # the replay closes before m4
+    texts = [m["text"] for c in fixture["cases"] for m in c["messages"]]
+    assert len(set(texts)) == len(texts)  # no message's text repeats in another case
     names = [
         n["props"]["name"] for n in _jsonl(export / "kg" / "nodes.jsonl") if n["type"] == "Person"
     ]

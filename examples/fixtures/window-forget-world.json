@@ -2,6 +2,7 @@
   "cases": [
     {
       "between": "m2",
+      "close_after": "m3",
       "dependents": [
         {
           "derived_from": [
@@ -51,13 +52,13 @@
         {
           "key": "m1",
           "role": "author",
-          "text": "Writing down where we landed on Docs Site.",
+          "text": "Writing down where we landed on the approved budget of Docs Site.",
           "ts": "1773568800.000100"
         },
         {
           "key": "m2",
           "role": "between",
-          "text": "Thanks, go ahead.",
+          "text": "Thanks, go ahead with the approved budget of Docs Site.",
           "ts": "1773569040.000200"
         },
         {
@@ -69,7 +70,7 @@
         {
           "key": "m4",
           "role": "author",
-          "text": "Heads up: I am out on Friday afternoon.",
+          "text": "Heads up: I am out on Friday afternoon; approved budget questions on Docs Site wait.",
           "ts": "1773759600.000400"
         }
       ],
@@ -90,6 +91,7 @@
     },
     {
       "between": "m2",
+      "close_after": "m3",
       "dependents": [
         {
           "derived_from": [
@@ -139,13 +141,13 @@
         {
           "key": "m1",
           "role": "author",
-          "text": "Writing down where we landed on Plugin Host.",
+          "text": "Writing down where we landed on the approved budget of Plugin Host.",
           "ts": "1774346820.000100"
         },
         {
           "key": "m2",
           "role": "between",
-          "text": "Thanks, go ahead.",
+          "text": "Thanks, go ahead with the approved budget of Plugin Host.",
           "ts": "1774347060.000200"
         },
         {
@@ -157,7 +159,7 @@
         {
           "key": "m4",
           "role": "author",
-          "text": "Heads up: I am out on Friday afternoon.",
+          "text": "Heads up: I am out on Friday afternoon; approved budget questions on Plugin Host wait.",
           "ts": "1774537620.000400"
         }
       ],
@@ -178,6 +180,7 @@
     },
     {
       "between": "m2",
+      "close_after": "m3",
       "dependents": [
         {
           "derived_from": [
@@ -227,13 +230,13 @@
         {
           "key": "m1",
           "role": "author",
-          "text": "Writing down where we landed on Docs Site.",
+          "text": "Writing down where we landed on the roadmap priority of Docs Site.",
           "ts": "1775211240.000100"
         },
         {
           "key": "m2",
           "role": "between",
-          "text": "Thanks, go ahead.",
+          "text": "Thanks, go ahead with the roadmap priority of Docs Site.",
           "ts": "1775211480.000200"
         },
         {
@@ -245,7 +248,7 @@
         {
           "key": "m4",
           "role": "author",
-          "text": "Heads up: I am out on Friday afternoon.",
+          "text": "Heads up: I am out on Friday afternoon; roadmap priority questions on Docs Site wait.",
           "ts": "1775402040.000400"
         }
       ],

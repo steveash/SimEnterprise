@@ -19,6 +19,9 @@ states it except what this module writes. Each case writes:
 * **the neighbour:** the author's next window in the same channel, two days later, which
   states nothing and is untouched.
 
+Every chat line names its case's fact (its label and subject, never its value), so no
+line's text repeats in another case: a test can tell one case's neighbour from another's.
+
 So a forget of the window retracts exactly note v1, note v2 and answer A, and keeps the
 independent note, answer B and the neighbour. Values are never a person's name, and no
 case's value appears in another case's text. Each case is a ``WindowReuse`` gold
@@ -187,7 +190,7 @@ def _lines(world: World, case: WindowReuse, record: FactRecord) -> dict[str, lis
     """Every chat part's messages: (who, when, text) as chat lines."""
     attr, subject = record.attribute, record.subject_name
     statement = attr.state(attr.current[0], subject=subject, value=case.value)
-    channel, p, at = channel_of(record), case.people, case.at
+    channel, p, at, label = channel_of(record), case.people, case.at, attr.label
     note_v2 = _path(world, case, "note-v2")
     independent = _path(world, case, "independent")
 
@@ -203,8 +206,13 @@ def _lines(world: World, case: WindowReuse, record: FactRecord) -> dict[str, lis
     w = at["window"]
     return {
         "window": [
-            line("author", w, w, f"Writing down where we landed on {subject}."),
-            line("between", w + timedelta(minutes=4), w, "Thanks, go ahead."),
+            line("author", w, w, f"Writing down where we landed on the {label} of {subject}."),
+            line(
+                "between",
+                w + timedelta(minutes=4),
+                w,
+                f"Thanks, go ahead with the {label} of {subject}.",
+            ),
             line("author", w + timedelta(minutes=9), w, statement),
         ],
         "neighbour": [
@@ -212,7 +220,7 @@ def _lines(world: World, case: WindowReuse, record: FactRecord) -> dict[str, lis
                 "author",
                 at["neighbour"],
                 at["neighbour"],
-                "Heads up: I am out on Friday afternoon.",
+                f"Heads up: I am out on Friday afternoon; {label} questions on {subject} wait.",
             ),
         ],
         "answer-a": [

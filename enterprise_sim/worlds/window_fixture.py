@@ -13,8 +13,13 @@ writes those cases from an export's knowledge layer (``worlds.window_layer``):
 * answers carry their question and what they cite.
 
 ``window`` is what the world intends. The product decides window membership, and the
-test compares the two. :func:`window_fixture` refuses a case whose value appears in another
-case's text, and any text holding a person's name from the world. The output is
+test compares the two. A replay closes the author's window after ``close_after`` (the
+window's last message) and before it posts the neighbour: the world says the neighbour is
+another window, and the product's own close rule would not split two days by itself.
+
+:func:`window_fixture` refuses a case whose value appears in another case's text, a
+message whose text repeats in another case (so a test can tell one case's neighbour from
+another's), and any text holding a person's name from the world. The output is
 deterministic: the same export gives the same bytes.
 
     python -m enterprise_sim.worlds.window_fixture <export dir> [cases]
@@ -80,6 +85,7 @@ def _case(export: Path, entry: dict[str, Any], value: str, index: int) -> dict[s
         "roles": dict(_LABELS),
         "messages": messages,
         "window": ["m1", "m3"],
+        "close_after": "m3",
         "between": "m2",
         "neighbour": "m4",
         "unique_fact": value,
@@ -142,6 +148,11 @@ def window_fixture(export: Path, cases: int = FIXTURE_CASES) -> dict[str, Any]:
         for other in out:
             if other is not case and any(case["unique_fact"] in t for t in texts[other["id"]]):
                 raise FixtureError(f"{case['id']}: its value is in {other['id']}'s text")
+    said: dict[str, str] = {}
+    for case in out:
+        for m in case["messages"]:
+            if said.setdefault(m["text"], case["id"]) != case["id"]:
+                raise FixtureError(f"{case['id']}: {m['key']}'s text is in {said[m['text']]}")
     nodes = [
         json.loads(x) for x in (export / "kg" / "nodes.jsonl").read_text("utf-8").splitlines() if x
     ]
